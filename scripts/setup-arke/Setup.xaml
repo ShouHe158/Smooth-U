@@ -1,0 +1,60 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        Title="Smooth U Arke 安装程序" Width="526" SizeToContent="Height"
+        WindowStartupLocation="CenterScreen" ResizeMode="NoResize" UseLayoutRounding="True"
+        FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="#1D2636" Background="White">
+  <Window.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Height" Value="37"/>
+      <Setter Property="Padding" Value="20,0"/>
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="BorderBrush" Value="#D2D8E1"/>
+      <Setter Property="Foreground" Value="#263342"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border CornerRadius="6" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}"
+                    Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="0.83"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value="0.66"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.6"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <StackPanel Background="White">
+    <StackPanel Margin="32,30,32,26">
+      <StackPanel Orientation="Horizontal">
+        <Image Name="Logo" Width="54" Height="54" Margin="0,0,16,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="安装 Smooth U Arke" FontWeight="SemiBold" FontSize="23"/>
+          <TextBlock Name="VersionLabel" FontSize="13" Margin="0,4,0,0" Foreground="#53657A"/>
+        </StackPanel>
+      </StackPanel>
+      <Border Margin="0,26,0,21" Height="1" Background="#E7EBF0"/>
+      <TextBlock FontWeight="SemiBold" Text="使用 Smooth 任务栏"/>
+      <TextBlock Margin="0,6,0,18" LineHeight="23" TextWrapping="Wrap" Foreground="#455365"
+                 Text="将先退出正在运行的定制版，安装后立即启动。Smooth 显示 CPU、内存和磁盘信息。Windows 任务栏和 Argus 监控条会一起隐藏，退出 Smooth 后恢复。"/>
+      <TextBlock FontWeight="SemiBold" Text="优先使用 Arke"/>
+      <TextBlock Margin="0,6,0,20" LineHeight="23" TextWrapping="Wrap" Foreground="#455365"
+                 Text="用 Arke 打开文件夹和定位文件，保留现有的 Win + E 快捷键。"/>
+      <TextBlock FontSize="13" Foreground="#53657A" Text="安装位置  ·  仅当前用户"/>
+      <TextBlock Name="Folder" Margin="0,5,0,0" FontSize="13" TextWrapping="Wrap"/>
+    </StackPanel>
+    <Border Background="#F5F7FB" BorderBrush="#E5EAF0" BorderThickness="0,1,0,0" Padding="32,18">
+      <DockPanel LastChildFill="True">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button Name="Cancel" Content="取消" IsCancel="True" MinWidth="80" Margin="0,0,10,0"/>
+          <Button Name="Install" Content="安装并启动" Background="#1B5CCA" BorderBrush="#1B5CCA"
+                  Foreground="White" FontWeight="SemiBold" MinWidth="128" IsDefault="True"/>
+        </StackPanel>
+        <TextBlock Name="Status" FontSize="12" Foreground="#526379" VerticalAlignment="Center"
+                   TextWrapping="Wrap" Margin="0,0,10,0" Text="首次安装默认不开机自启"/>
+      </DockPanel>
+    </Border>
+  </StackPanel>
+</Window>
