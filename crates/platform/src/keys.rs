@@ -24,6 +24,12 @@ pub enum Key {
     Clips,
     /// Ctrl+Win+V: the volume of each app, and where the sound goes.
     Sound,
+    /// Print Screen or Win+Shift+S.
+    Rupix,
+    /// Win+Print Screen.
+    RupixFull,
+    /// The calculator key or Win+C.
+    RustCalc,
     /// Alt+Tab pressed; true goes backwards.
     Switch(bool),
     /// Alt released: go to the chosen window.
@@ -44,6 +50,8 @@ pub static WIN: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
+pub static RUPIX: AtomicBool = AtomicBool::new(false);
+pub static RUSTCALC: AtomicBool = AtomicBool::new(false);
 pub static NOTES: AtomicBool = AtomicBool::new(false);
 /// Set by the shell while the window switcher is open.
 pub static SWITCHING: AtomicBool = AtomicBool::new(false);
@@ -120,6 +128,8 @@ struct On {
     volume: bool,
     clips: bool,
     notes: bool,
+    rupix: bool,
+    rustcalc: bool,
     switching: bool,
     /// Windows refuses the keys we would slip in. Some games see to that, even while they are minimised. Then the only
     /// way to keep its Start menu closed is not to tell it about Win at all.
@@ -166,6 +176,7 @@ impl Machine {
         self.alt &= h.alt;
         self.shift &= h.shift;
         if !h.ctrl {
+            self.down[VK_CONTROL.0 as usize] = false;
             self.down[VK_LCONTROL.0 as usize] = false;
             self.down[VK_RCONTROL.0 as usize] = false;
         }
@@ -250,6 +261,25 @@ impl Machine {
             }
             _ => {}
         }
+        // Independent of Start and Win-key takeover. Keep a captured key until its release
+        // even if a modifier is released during auto-repeat.
+        let tool_button = (on.rupix && matches!(v, VK_S | VK_SNAPSHOT)) || (on.rustcalc && matches!(v, VK_C | VK_LAUNCH_APP2));
+        if tool_button && down && was && self.eaten[vk as usize & 255] {
+            return Verdict { swallow: true, ..Default::default() };
+        }
+        let ctrl = self.down[VK_CONTROL.0 as usize] || self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
+        if down && !was && !self.alt && !ctrl {
+            let key = match (v, self.win, self.shift) {
+                (VK_SNAPSHOT, false, false) | (VK_S, true, true) if on.rupix => Some(Key::Rupix),
+                (VK_SNAPSHOT, true, false) if on.rupix => Some(Key::RupixFull),
+                (VK_LAUNCH_APP2, false, false) | (VK_C, true, false) if on.rustcalc => Some(Key::RustCalc),
+                _ => None,
+            };
+            if key.is_some() {
+                self.kept |= self.win;
+                return Verdict { swallow: true, mask: self.win, key, ..Default::default() };
+            }
+        }
         if on.volume && !self.win {
             let k = match v {
                 VK_VOLUME_UP => Some(Key::VolumeUp),
@@ -274,7 +304,6 @@ impl Machine {
             return Verdict { swallow: true, chord: None, mask: false, key: down.then_some(Key::SwitchKey(vk)) };
         }
         if self.win {
-            let ctrl = self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
             if !self.alt && ctrl && !self.shift && vk == 0x56 && on.win {
                 self.kept = true;
                 return Verdict { swallow: true, chord: None, mask: down && !was, key: (down && !was).then_some(Key::Sound) };
@@ -287,7 +316,7 @@ impl Machine {
                     0x41 if !self.shift => Some(Key::Quick),
                     0x42 if !self.shift => Some(Key::Tray),
                     0x4E if on.notes && !self.shift => Some(Key::Notifications),
-                    // Win+Shift+S is a screenshot and stays with Windows.
+                    // With Shift, screenshots stay native unless the dedicated action above is enabled.
                     0x53 | 0x51 if !self.shift => Some(Key::Search),
                     _ => None,
                 };
@@ -372,6 +401,8 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     volume: VOLUME.load(Relaxed),
                     clips: CLIPS.load(Relaxed),
                     notes: NOTES.load(Relaxed),
+                    rupix: RUPIX.load(Relaxed),
+                    rustcalc: RUSTCALC.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
                     // Tried out before it matters: once Windows has seen Win it is too late.
                     deaf: down && matches!(VIRTUAL_KEY(k.vkCode as u16), VK_LWIN | VK_RWIN) && !mask_key(),
@@ -391,7 +422,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                         }
                     }
                     let v = m.step(k.vkCode as u16, down, &on, k.time, injected);
-                    if v.key == Some(Key::Native(VK_S.0, true)) {
+                    if v.key == Some(Key::Native(VK_S.0, true)) || matches!(v.key, Some(Key::Rupix | Key::RupixFull)) {
                         SNIP.store(GetTickCount64(), Relaxed);
                     }
                     if let (Some(key), Some(p)) = (v.key, post.as_ref()) {
@@ -480,7 +511,7 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, switching: false, deaf: false, fullscreen: false };
+    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, rupix: false, rustcalc: false, switching: false, deaf: false, fullscreen: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
     }
@@ -493,6 +524,54 @@ mod tests {
         let v = run(&mut Machine::default(), &ALL, &[(LWIN, true), (LWIN, true), (LWIN, false)]);
         assert_eq!(v[2], Verdict { swallow: false, chord: None, mask: true, key: Some(Key::Win) });
         assert!(v.iter().all(|v| !v.swallow));
+    }
+    #[test]
+    fn tool_keys_are_independent_of_start_and_only_fire_once_per_press() {
+        for win in [false, true] {
+            for (button, action) in [(VK_SNAPSHOT, Key::Rupix), (VK_LAUNCH_APP2, Key::RustCalc)] {
+                let on = On { win, rupix: action == Key::Rupix, rustcalc: action == Key::RustCalc, ..ALL };
+                let keys = [(button.0, true), (button.0, true), (button.0, false)];
+                let mut m = Machine::default();
+                for _ in 0..2 {
+                    let v = run(&mut m, &on, &keys);
+                    assert!(v.iter().all(|v| v.swallow && !v.mask));
+                    assert_eq!(v.iter().filter_map(|v| v.key).collect::<Vec<_>>(), [action]);
+                }
+                assert!(run(&mut m, &ALL, &keys).iter().all(|v| *v == Verdict::default()));
+            }
+            let on = On { win, rupix: true, rustcalc: true, ..ALL };
+            for (modifier, letter, action) in [(LWIN, VK_C.0, Key::RustCalc), (VK_RWIN.0, VK_S.0, Key::Rupix), (LWIN, VK_SNAPSHOT.0, Key::RupixFull)] {
+                let mut m = Machine::default();
+                if action == Key::Rupix {
+                    m.step(VK_RSHIFT.0, true, &on, 0, false);
+                }
+                let v = run(&mut m, &on, &[(modifier, true), (letter, true), (letter, true), (modifier, false), (letter, true), (letter, false)]);
+                assert_eq!(v[1], Verdict { swallow: true, mask: true, key: Some(action), ..Default::default() });
+                assert_eq!(v[3], Verdict { mask: true, ..Default::default() });
+                for i in [2, 4, 5] {
+                    assert_eq!(v[i], Verdict { swallow: true, ..Default::default() });
+                }
+            }
+        }
+    }
+    #[test]
+    fn tool_shortcuts_leave_other_combinations_alone() {
+        let on = On { win: false, rupix: true, rustcalc: true, ..ALL };
+        for keys in [
+            &[LWIN, VK_I.0][..],
+            &[LWIN, VK_LSHIFT.0, VK_R.0],
+            &[LWIN, VK_S.0],
+            &[LWIN, VK_LSHIFT.0, VK_C.0],
+            &[VK_LCONTROL.0, LWIN, VK_C.0],
+            &[VK_RCONTROL.0, LWIN, VK_LSHIFT.0, VK_S.0],
+            &[ALT, VK_SNAPSHOT.0],
+            &[LWIN, VK_LSHIFT.0, VK_SNAPSHOT.0],
+            &[VK_LSHIFT.0, VK_LAUNCH_APP2.0],
+            &[VK_CONTROL.0, VK_LAUNCH_APP2.0],
+        ] {
+            let events = keys.iter().map(|&k| (k, true)).chain(keys.iter().rev().map(|&k| (k, false))).collect::<Vec<_>>();
+            assert!(run(&mut Machine::default(), &on, &events).iter().all(|v| *v == Verdict::default()), "{keys:?}");
+        }
     }
     #[test]
     fn windows_shortcuts_stay_with_windows() {
@@ -521,7 +600,7 @@ mod tests {
     }
     #[test]
     fn game_mode_keeps_win_combinations_native() {
-        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, switching: false, deaf: false, fullscreen: false };
+        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, rupix: false, rustcalc: false, switching: false, deaf: false, fullscreen: false };
         for win in [LWIN, VK_RWIN.0] {
             let press = [(win, true), (win, false)];
             assert_eq!(run(&mut Machine::default(), &on, &press)[1], Verdict { swallow: false, chord: None, mask: true, key: Some(Key::Win) });
@@ -570,7 +649,7 @@ mod tests {
     #[test]
     fn game_switcher_works_with_or_without_start() {
         for win_only in [false, true] {
-            let on = On { win_only, win: false, alt_tab: true, volume: false, clips: false, notes: false, switching: false, deaf: false, fullscreen: false };
+            let on = On { win_only, win: false, alt_tab: true, volume: false, clips: false, notes: false, rupix: false, rustcalc: false, switching: false, deaf: false, fullscreen: false };
             let mut m = Machine::default();
             let start = run(&mut m, &on, &[(ALT, true), (TAB, true)]);
             assert_eq!(start[1], Verdict { swallow: true, chord: None, mask: false, key: Some(Key::Switch(false)) });

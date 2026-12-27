@@ -549,6 +549,14 @@ fn rows(l: &mut List, p: Page) {
                 cfg.general.clips_key,
                 |c| c.general.clips_key ^= true,
             );
+            if !st.trial {
+                let (title, sub) = match smooth_core::i18n::language_code() {
+                    "zh-cn" => ("使用 Rust 系统工具", "Print Screen 和 Win+Shift+S 截图，Win+C 打开计算器，联动搜索和磁盘面板"),
+                    "zh-tw" => ("使用 Rust 系統工具", "Print Screen 和 Win+Shift+S 截圖，Win+C 開啟計算機，整合搜尋與磁碟面板"),
+                    _ => ("Use Rust desktop tools", "Print Screen and Win+Shift+S for Rupix, Win+C for RustCalc, plus search and storage"),
+                };
+                l.toggle(title, sub, cfg.general.system_tools, |c| c.general.system_tools ^= true);
+            }
             l.section(tr("All shortcuts"));
             for (k, t) in [
                 ("Win", tr("Start and search")),

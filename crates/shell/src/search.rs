@@ -154,6 +154,43 @@ fn path_hit(q: &str) -> Option<Hit> {
     Some(h)
 }
 
+/// Only a complete tool name gets priority. Matching must not touch the file system as the user types.
+fn tool_alias(q: &str) -> Option<(&'static str, &'static str)> {
+    use crate::system_tools as tools;
+    Some(match q.to_ascii_lowercase().as_str() {
+        "计算器" | "计算" | "計算器" | "計算" | "calc" | "calc.exe" | "calculator" => ("RustCalc", tools::CALC),
+        "终端" | "終端" | "terminal" | "wt" | "wt.exe" | "windows terminal" => ("Rio", tools::RIO),
+        "磁盘分析" | "磁碟分析" | "存储" | "儲存" | "disk analysis" | "storage" => ("SquirrelDisk", tools::DISK),
+        "图片查看" | "图片查看器" | "看图" | "看圖" | "照片" | "image viewer" | "photos" => ("Simple Image Viewer", tools::VIEWER),
+        "pdf" | "pdf 阅读器" | "pdf阅读器" | "pdf reader" => ("PdfCraft", tools::PDF),
+        "截图" | "截圖" | "截屏" | "截图工具" | "screenshot" | "snipping tool" | "snippingtool" | "snippingtool.exe" => ("Rupix", "ms-screenclip:"),
+        "平铺" | "平鋪" | "窗口管理" | "視窗管理" | "tiling" | "window manager" => ("GlazeWM", tools::GLAZE),
+        _ => return None,
+    })
+}
+
+/// The alias, an original Windows shortcut and a shell command may all name the same tool.
+fn offer_tool(tools: &mut Vec<Hit>, name: &str, target: &str, sub: &str, score: i32) {
+    use crate::system_tools;
+    if let Some(old) = tools.iter_mut().find(|h| matches!(&h.act, Act::Url(url) if url == target)) {
+        if old.score < score {
+            old.score = score;
+            old.sub = sub.into();
+        }
+        return;
+    }
+    let glyph = match target {
+        system_tools::CALC => g::CALC,
+        system_tools::RIO => g::CODE,
+        system_tools::DISK => g::DISK,
+        system_tools::VIEWER => g::PICTURE,
+        system_tools::PDF => g::FILE,
+        "ms-screenclip:" => g::CAMERA,
+        _ => g::WINDOW,
+    };
+    tools.push(hit(name, sub, IconRef::Glyph(glyph), tr("App"), Act::Url(target.into()), score));
+}
+
 /// Everything that can be answered at once. Files arrive later, from `file_hit`.
 pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let q = query.trim();
@@ -175,10 +212,23 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     if let Some((name, url)) = search::shortcut(q) {
         v.push(hit(&format!("{}: {}", name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950));
     }
+    let enabled = st.cfg.general.system_tools && !st.trial;
+    let mut tools = vec![];
+    if enabled {
+        if let Some((name, target)) = tool_alias(q) {
+            offer_tool(&mut tools, name, target, q, i32::MAX);
+        }
+    }
     for a in &st.apps {
         if let Some(s) = search::score(q, &a.name) {
             // Something already open or pinned is more likely to be meant.
             let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
+            if enabled {
+                if let Some((name, target)) = crate::system_tools::replacement(&a.id, &a.target) {
+                    offer_tool(&mut tools, name, target, &a.name, s + known);
+                    continue;
+                }
+            }
             v.push(app_hit(st, &a.id, s + known));
         }
     }
@@ -202,13 +252,34 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             continue;
         }
         if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
-            v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
+            if enabled && name == "Screenshot" {
+                offer_tool(&mut tools, "Rupix", "ms-screenclip:", tr(name), s - 30);
+            } else {
+                v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
+            }
         }
     }
     for (name, url, glyph) in PAGES {
         if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
-            v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s - 45));
+            if enabled && *url == "ms-settings:storagesense" {
+                offer_tool(&mut tools, "SquirrelDisk", crate::system_tools::DISK, tr(name), s - 45);
+            } else {
+                v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s - 45));
+            }
         }
+    }
+    if !tools.is_empty() {
+        // A shortcut for the replacement may have appeared before or after the original.
+        v.retain(|h| {
+            let Act::Launch(id) = &h.act else { return true };
+            let app = st.app(id);
+            !tools.iter().any(|tool| {
+                let Act::Url(target) = &tool.act else { return false };
+                let path = if target == "ms-screenclip:" { crate::system_tools::RUPIX } else { target.as_str() };
+                h.title.eq_ignore_ascii_case(&tool.title) || id.eq_ignore_ascii_case(path) || app.is_some_and(|a| a.target.eq_ignore_ascii_case(path))
+            })
+        });
+        v.extend(tools);
     }
     for w in &st.wins {
         if q.chars().count() >= 3 {
@@ -247,6 +318,63 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         st.apps = ["Notepad", "Notion", "Steam", "Calculator"].iter().map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.to_string(), ..Default::default() }).collect();
         st
+    }
+    #[test]
+    fn original_apps_and_aliases_share_one_replacement() {
+        use crate::system_tools as tools;
+        let mut st = state();
+        st.cfg.general.system_tools = true;
+        let native = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
+        st.apps[3].id = native.into();
+        st.apps.push(smooth_platform::apps::App { id: "rustcalc".into(), name: "RustCalc".into(), target: tools::CALC.to_ascii_uppercase(), ..Default::default() });
+        for (query, target) in [
+            ("计算器", tools::CALC),
+            ("  CaLc  ", tools::CALC),
+            ("计算", tools::CALC),
+            ("终端", tools::RIO),
+            ("Terminal", tools::RIO),
+            ("wt.exe", tools::RIO),
+            ("calc.exe", tools::CALC),
+            ("snippingtool", "ms-screenclip:"),
+            ("磁盘分析", tools::DISK),
+            ("storage", tools::DISK),
+            ("看图", tools::VIEWER),
+            ("image viewer", tools::VIEWER),
+            ("PDF", tools::PDF),
+            ("截图", "ms-screenclip:"),
+            ("screenshot", "ms-screenclip:"),
+            ("平铺", tools::GLAZE),
+            ("窗口管理", tools::GLAZE),
+        ] {
+            let hits = results(&st, query);
+            assert!(matches!(&hits[0].act, Act::Url(url) if url == target), "{query}");
+            assert!(!hits[1..].iter().any(|h| matches!(&h.act, Act::Url(url) if url == target)), "{query}");
+        }
+        for query in ["calc", "calculator", "cal"] {
+            let hits = results(&st, query);
+            assert_eq!(hits[0].title, "RustCalc");
+            assert_eq!(hits.iter().filter(|h| matches!(&h.act, Act::Url(url) if url == tools::CALC)).count(), 1);
+            assert!(!hits.iter().any(|h| matches!(&h.act, Act::Launch(id) if id == native || id == "rustcalc")));
+            st.apps.reverse();
+        }
+        assert!(!results(&st, "storage").iter().any(|h| matches!(&h.act, Act::Url(url) if url == "ms-settings:storagesense")));
+        assert!(matches!(&results(&st, "RustCalc")[0].act, Act::Launch(id) if id == "rustcalc"));
+    }
+    #[test]
+    fn aliases_leave_partial_queries_math_trial_and_opt_out_alone() {
+        let mut st = state();
+        st.cfg.general.system_tools = true;
+        for query in ["cal", "calc.exe /args", "calc 12", "计算机", "terminal settings", "report.pdf"] {
+            assert!(tool_alias(query).is_none(), "{query}");
+        }
+        assert!(matches!(&results(&st, "2+2*3")[0].act, Act::Copy(s) if s == "8"));
+        let native = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
+        st.apps[3].id = native.into();
+        for (enabled, trial) in [(false, false), (true, true)] {
+            st.cfg.general.system_tools = enabled;
+            st.trial = trial;
+            assert!(matches!(&results(&st, "calculator")[0].act, Act::Launch(id) if id == native));
+        }
     }
     #[test]
     fn pasted_paths_only_offer_browsing_and_copying() {

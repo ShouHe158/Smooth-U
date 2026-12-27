@@ -158,6 +158,8 @@ pub struct General {
     pub replace_taskbar: bool,
     /// Use Arke for file navigation when the desktop installation is available.
     pub prefer_arke: bool,
+    /// Opt in to the installed desktop tools for shortcuts, search and widgets.
+    pub system_tools: bool,
     pub win_key: bool,
     pub alt_tab: bool,
     pub media_keys: bool,
@@ -330,6 +332,7 @@ impl Default for General {
             size: Size::Normal,
             replace_taskbar: true,
             prefer_arke: true,
+            system_tools: false,
             win_key: false,
             alt_tab: false,
             media_keys: false,
@@ -691,6 +694,8 @@ mod tests {
         let c = Config::default();
         let g = &c.general;
         assert!(g.prefer_arke);
+        assert!(!g.system_tools);
+        assert!(Config::parse("[general]\nsystem_tools = true").general.system_tools);
         assert!(!(g.win_key || g.alt_tab || g.media_keys || g.clips_key || g.updates || c.feeds.clipboard));
         assert!(!c.reads_notifications() && !c.ai.codex && !c.ai.t3 && !c.ai.claude);
         let changed = Config::parse("[general]\nprefer_arke = false\nwin_key = true");

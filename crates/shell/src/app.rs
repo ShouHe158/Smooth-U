@@ -1469,7 +1469,10 @@ impl App {
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || volume || clips) {
+        let tools = on && g.system_tools;
+        keys::RUPIX.store(tools && std::path::Path::new(crate::system_tools::RUPIX).is_file(), Relaxed);
+        keys::RUSTCALC.store(tools && std::path::Path::new(crate::system_tools::CALC).is_file(), Relaxed);
+        if win_only || alt_tab || tools || on && (g.win_key || volume || clips) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -2428,6 +2431,9 @@ impl App {
             let g = &c.general;
             (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys && c.bar.show_pill, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
         };
+        if was.general.system_tools != now.general.system_tools {
+            self.take_keys();
+        }
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();

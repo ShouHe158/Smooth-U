@@ -378,12 +378,16 @@ impl App {
                 self.expect();
                 self.close(false);
                 let shot = u.starts_with("ms-screenclip:");
+                let tools = self.run.controls_shell() && self.st.cfg.general.system_tools;
                 let manager = self.st.file_manager().cloned();
                 let link = self.link.clone();
                 util::thread("open", move || {
                     if shot {
                         // Our own panel should not be in the picture.
                         std::thread::sleep(Duration::from_millis(350));
+                    }
+                    if tools && crate::system_tools::handle(&u) {
+                        return;
                     }
                     if manager.is_some() && arke::filesystem(Path::new(&u)) && Path::new(&u).is_dir() {
                         if !arke::navigate(manager.as_ref(), &u, false) {
@@ -524,7 +528,18 @@ impl App {
         self.starts(&id);
         let manager = self.st.file_manager().cloned();
         let target = self.st.app(&id).map(|a| a.target.clone()).unwrap_or_default();
+        let tools = !admin && self.run.controls_shell() && self.st.cfg.general.system_tools;
         util::thread("launch", move || {
+            if tools {
+                if let Some((_, action)) = crate::system_tools::replacement(&id, &target) {
+                    if action == "ms-screenclip:" {
+                        std::thread::sleep(Duration::from_millis(350));
+                    }
+                    if crate::system_tools::handle(action) {
+                        return;
+                    }
+                }
+            }
             if admin || !manager.is_some_and(|a| a.launch(&id, &target, new_window)) {
                 apps::launch(&id, admin);
             }

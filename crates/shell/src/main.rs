@@ -17,6 +17,7 @@ mod render;
 mod search;
 mod state;
 mod surface;
+mod system_tools;
 mod take;
 mod ui;
 mod uia;

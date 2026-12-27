@@ -1146,6 +1146,17 @@ impl App {
                     self.open_start_key();
                 }
             }
+            Key::Rupix => self.act(Act::Url("ms-screenclip:".into()), self.keyboard()),
+            Key::RupixFull => {
+                self.close(false);
+                smooth_platform::util::thread("rupix-full", || {
+                    std::thread::sleep(std::time::Duration::from_millis(350));
+                    if !crate::system_tools::full_screen() {
+                        smooth_platform::util::open("ms-screenclip:");
+                    }
+                });
+            }
+            Key::RustCalc => self.act(Act::Url(crate::system_tools::CALC.into()), self.keyboard()),
             Key::Search => toggle(self, What::Start, false),
             Key::Clips => toggle(self, What::Clips, false),
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
@@ -1207,7 +1218,7 @@ impl App {
         let program = match k {
             VK_L => return util::session::lock(),
             VK_UP | VK_DOWN => return wins::resize(wins::foreground(), k == VK_UP),
-            VK_S if shift => "ms-screenclip:",
+            VK_S if shift => return self.act(Act::Url("ms-screenclip:".into()), self.keyboard()),
             VK_G => "ms-gamebar:",
             VK_I => "ms-settings:",
             VK_P => "DisplaySwitch.exe",
