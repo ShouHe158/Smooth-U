@@ -1,7 +1,7 @@
 //! Desktop players without Windows media metadata. Only inspect titles of
 //! known player processes with their own audio session, including tray windows.
 use super::{Button, DesktopTarget, Track};
-use crate::{util, wins};
+use crate::{audio::MusicOutput, util, wins};
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -70,6 +70,34 @@ pub(super) struct Desktop {
     pub track: Track,
     pid: u32,
     window: isize,
+    feedback: Feedback,
+}
+
+// NetEase 3.1 can leave the audio stream active indefinitely after a pause.
+// Give explicit requests time to settle, then follow the session's own meter.
+#[derive(Clone, Copy, Default)]
+struct Feedback {
+    request: Option<(Instant, bool)>,
+    quiet: Option<Instant>,
+}
+
+impl Feedback {
+    fn observe(&mut self, active: bool, signal: Option<bool>, previous: Option<bool>, now: Instant) -> bool {
+        if let Some((at, playing)) = self.request {
+            if now.saturating_duration_since(at) < Duration::from_millis(2200) {
+                return playing;
+            }
+            self.request = None;
+        }
+        if !active || signal != Some(false) {
+            self.quiet = None;
+            return active && (signal == Some(true) || previous.unwrap_or(true));
+        }
+        // Ignore short silences between phrases. A new silent session alone
+        // must not bring up the music widget at startup.
+        let since = *self.quiet.get_or_insert(now);
+        previous == Some(true) && now.saturating_duration_since(since) < Duration::from_secs(4)
+    }
 }
 
 fn cloud_music(exe: &str) -> bool {
@@ -83,6 +111,21 @@ fn cloud_main(h: HWND) -> bool {
 }
 
 impl Desktop {
+    fn new(track: Track, pid: u32, window: isize) -> Self {
+        Self { track, pid, window, feedback: Feedback::default() }
+    }
+
+    pub(super) fn request(&mut self, button: Button) -> bool {
+        if !transport(self, button) {
+            return false;
+        }
+        if matches!(button, Button::Play | Button::Pause) {
+            self.track.playing = button == Button::Play;
+            self.feedback = Feedback { request: Some((Instant::now(), self.track.playing)), quiet: None };
+        }
+        true
+    }
+
     fn accepts(&self, pid: u32, exe: &str, main: bool) -> bool {
         main && pid != 0 && pid == self.pid && cloud_music(exe) && self.track.app.eq_ignore_ascii_case(exe) && self.track.desktop == Some("网易云音乐")
     }
@@ -133,7 +176,7 @@ fn web_command(button: Button) -> Option<String> {
 
 /// Never send a global media key. Invoke only the running, registered client,
 /// with one fixed argument, and do not execute any registry command string.
-pub(super) fn transport(player: &Desktop, button: Button) -> bool {
+fn transport(player: &Desktop, button: Button) -> bool {
     let Some(arg) = web_command(button) else { return false };
     if !registered(&player.track.app) {
         return false;
@@ -166,22 +209,22 @@ pub(super) fn transport(player: &Desktop, button: Button) -> bool {
 }
 
 pub(super) fn scan(previous: &[Desktop]) -> Vec<Desktop> {
-    let Ok(mut audio) = crate::audio::music_outputs(|path| brand(path).is_some()) else {
+    let Ok(mut audio) = crate::audio::music_outputs(|path| brand(path).is_some(), cloud_music) else {
         let mut players = previous.to_vec();
         players.iter_mut().for_each(Desktop::check_controls);
         return players;
     };
     // Keep paused sources until the window or its process goes away.
     for x in previous {
-        if !audio.iter().any(|(pid, _, _)| *pid == x.pid) && wins::exists(x.window) && util::process_path(x.pid).as_ref() == Some(&x.track.app) {
-            audio.push((x.pid, x.track.app.clone(), false));
+        if !audio.iter().any(|a| a.pid == x.pid) && wins::exists(x.window) && util::process_path(x.pid).as_ref() == Some(&x.track.app) {
+            audio.push(MusicOutput { pid: x.pid, exe: x.track.app.clone(), active: false, signal: None });
         }
     }
     if audio.is_empty() {
         return Vec::new();
     }
     struct Scan<'a> {
-        audio: &'a [(u32, String, bool)],
+        audio: &'a [MusicOutput],
         cloud_active: bool,
         found: Vec<Desktop>,
     }
@@ -189,21 +232,21 @@ pub(super) fn scan(previous: &[Desktop]) -> Vec<Desktop> {
         let scan = unsafe { &mut *(l.0 as *mut Scan<'_>) };
         let pid = wins::pid(h);
         // Cloud Music can render in a helper while its main window is hidden in the tray.
-        let source = scan.audio.iter().find(|(p, _, _)| *p == pid).or_else(|| {
+        let source = scan.audio.iter().find(|a| a.pid == pid).or_else(|| {
             if !scan.cloud_active || !cloud_main(h) {
                 return None;
             }
             let path = util::process_path(pid)?;
-            scan.audio.iter().find(|(_, exe, on)| *on && cloud_music(exe) && exe.eq_ignore_ascii_case(&path))
+            scan.audio.iter().find(|a| a.active && cloud_music(&a.exe) && a.exe.eq_ignore_ascii_case(&path))
         });
-        if let Some((_, exe, _)) = source {
+        if let Some(MusicOutput { exe, .. }) = source {
             let existing = scan.found.iter().position(|d| &d.track.app == exe);
             if existing.is_none() || cloud_music(exe) && cloud_main(h) {
                 let window = util::id(h);
                 if let Some((title, artist)) = brand(exe).and_then(|b| metadata(b, &wins::title(window))) {
-                    let playing = scan.audio.iter().any(|(_, e, on)| e == exe && *on);
+                    let playing = scan.audio.iter().any(|a| &a.exe == exe && a.active);
                     let track = track(exe, title, artist, playing);
-                    let candidate = Desktop { track, pid, window };
+                    let candidate = Desktop::new(track, pid, window);
                     if let Some(i) = existing {
                         scan.found[i] = candidate;
                     } else {
@@ -214,24 +257,35 @@ pub(super) fn scan(previous: &[Desktop]) -> Vec<Desktop> {
         }
         true.into()
     }
-    let cloud_active = audio.iter().any(|(_, exe, on)| *on && cloud_music(exe));
+    let cloud_active = audio.iter().any(|a| a.active && cloud_music(&a.exe));
     let mut scan = Scan { audio: &audio, cloud_active, found: Vec::new() };
     unsafe {
         let _ = EnumWindows(Some(visit), LPARAM(&mut scan as *mut _ as isize));
     }
     // Some clients render audio in another process of the same executable.
-    if audio.iter().any(|(_, exe, on)| *on && !scan.found.iter().any(|d| &d.track.app == exe)) {
+    if audio.iter().any(|a| a.active && !scan.found.iter().any(|d| d.track.app == a.exe)) {
         for win in wins::Lister::default().list() {
-            let Some((_, exe, _)) = audio.iter().find(|(_, e, on)| *on && win.exe.eq_ignore_ascii_case(e)) else { continue };
+            let Some(MusicOutput { exe, .. }) = audio.iter().find(|a| a.active && win.exe.eq_ignore_ascii_case(&a.exe)) else { continue };
             if scan.found.iter().any(|d| &d.track.app == exe) {
                 continue;
             }
             if let Some((title, artist)) = brand(exe).and_then(|b| metadata(b, &win.title)) {
-                scan.found.push(Desktop { track: track(exe, title, artist, true), pid: win.pid, window: win.hwnd });
+                scan.found.push(Desktop::new(track(exe, title, artist, true), win.pid, win.hwnd));
             }
         }
     }
-    scan.found.iter_mut().for_each(Desktop::check_controls);
+    for player in &mut scan.found {
+        player.check_controls();
+        if !cloud_music(&player.track.app) {
+            continue;
+        }
+        let previous = previous
+            .iter()
+            .find(|p| p.window == player.window && p.pid == player.pid && p.track.app == player.track.app && p.track.title == player.track.title && p.track.artist == player.track.artist);
+        player.feedback = previous.map(|p| p.feedback).unwrap_or_default();
+        let signal = audio.iter().filter(|a| a.exe == player.track.app && a.active).filter_map(|a| a.signal).max();
+        player.track.playing = player.feedback.observe(player.track.playing, signal, previous.map(|p| p.track.playing), Instant::now());
+    }
     scan.found.sort_by(|a, b| a.track.app.cmp(&b.track.app));
     scan.found
 }
@@ -244,6 +298,32 @@ pub(super) fn matches(exe: &str, source: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paused_despite_an_active_session_and_a_short_fade_out() {
+        let now = Instant::now();
+        let mut feedback = Feedback { request: Some((now, false)), quiet: None };
+        assert!(!feedback.observe(true, Some(true), Some(true), now + Duration::from_millis(800)));
+        assert!(!feedback.observe(true, Some(false), Some(false), now + Duration::from_secs(3)));
+        assert!(!feedback.observe(true, None, Some(false), now + Duration::from_secs(4)));
+        assert!(feedback.observe(true, Some(true), Some(false), now + Duration::from_secs(5)));
+        feedback.request = Some((now + Duration::from_secs(6), true));
+        assert!(feedback.observe(false, None, Some(false), now + Duration::from_secs(7)));
+    }
+
+    #[test]
+    fn brief_silence_and_muting_do_not_pause_a_playing_session() {
+        let now = Instant::now();
+        let mut feedback = Feedback::default();
+        assert!(!feedback.observe(true, Some(false), None, now));
+        assert!(feedback.observe(true, Some(true), Some(false), now));
+        assert!(feedback.observe(true, Some(false), Some(true), now));
+        assert!(feedback.observe(true, Some(false), Some(true), now + Duration::from_secs(2)));
+        assert!(feedback.observe(true, None, Some(true), now + Duration::from_secs(6)));
+        assert!(feedback.observe(true, Some(false), Some(true), now + Duration::from_secs(7)));
+        assert!(!feedback.observe(true, Some(false), Some(true), now + Duration::from_secs(12)));
+        assert!(!feedback.observe(false, None, Some(true), now + Duration::from_secs(13)));
+    }
 
     #[test]
     fn orpheus_only_encodes_the_four_explicit_playback_requests() {
@@ -266,7 +346,7 @@ mod tests {
     #[test]
     fn only_the_matching_cloud_music_main_window_qualifies() {
         let path = r"D:\Music\CloudMusic.exe";
-        let mut player = Desktop { track: track(path, "Song".into(), "Artist".into(), true), pid: 42, window: 0 };
+        let mut player = Desktop::new(track(path, "Song".into(), "Artist".into(), true), 42, 0);
         assert!(player.accepts(42, r"d:\Music\cloudmusic.exe", true));
         assert!(!player.accepts(43, path, true));
         assert!(!player.accepts(42, path, false));
@@ -316,7 +396,7 @@ mod tests {
     #[test]
     fn source_selection() {
         use super::super::select;
-        let mut local = Desktop { track: track("cloudmusic.exe", "Song".into(), "Artist".into(), true), pid: 1, window: 1 };
+        let mut local = Desktop::new(track("cloudmusic.exe", "Song".into(), "Artist".into(), true), 1, 1);
         let web = track("Chrome", "Video".into(), String::new(), true);
         let choose = |d: &Desktop, p| select(Some(web.clone()), &[d], p, 2, None).unwrap();
         assert_eq!(choose(&local, None).title, "Song");

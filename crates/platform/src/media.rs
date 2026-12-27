@@ -354,6 +354,10 @@ fn select(native: Option<Track>, desktop: &[&desktop::Desktop], picked: Option<&
 }
 
 pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Sender<Cmd> {
+    start_with_feedback(post, post_players, Arc::new(|_| {}))
+}
+
+pub fn start_with_feedback(post: Post<Option<Track>>, post_players: Post<Vec<Player>>, failed: Post<()>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let own = tx.clone();
     crate::util::thread("media", move || {
@@ -411,6 +415,17 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 poll = Instant::now() + Duration::from_millis(if desktops.is_empty() { 2400 } else { 800 });
             }
             let native_ids = all.iter().map(name).collect::<Vec<_>>();
+            if let Cmd::Desktop(key, button) = cmd {
+                let player = desktops.iter_mut().find(|d| {
+                    d.track.desktop_target == Some(key)
+                        && last.as_ref().is_some_and(|t| t.desktop_target == Some(key) && t.app == d.track.app)
+                        && !native_ids.iter().any(|id| desktop::matches(&d.track.app, id))
+                });
+                if !player.is_some_and(|p| p.request(button)) {
+                    failed(());
+                }
+                poll = poll.min(Instant::now() + Duration::from_millis(180));
+            }
             let extras = desktops.iter().filter(|d| !native_ids.iter().any(|id| desktop::matches(&d.track.app, id))).collect::<Vec<_>>();
             let ids = native_ids.iter().chain(extras.iter().map(|d| &d.track.app)).collect::<Vec<_>>();
             if cmd == Cmd::Other && ids.len() > 1 {
@@ -422,12 +437,6 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
             }
             let target = last.as_ref().map(|t| &t.app);
             let transport = matches!(cmd, Cmd::Toggle | Cmd::Prev | Cmd::Next | Cmd::Seek(_));
-            if let Cmd::Desktop(key, button) = cmd {
-                if let Some(player) = extras.iter().find(|d| Some(&d.track.app) == target && d.track.desktop_target == Some(key) && last.as_ref().and_then(|t| t.desktop_target) == Some(key)) {
-                    desktop::transport(player, button);
-                    poll = poll.min(Instant::now() + Duration::from_millis(180));
-                }
-            }
             if matches!(cmd, Cmd::Sessions | Cmd::Other | Cmd::Players) || watch.is_none() && !all.is_empty() {
                 let chosen = picked.as_ref().and_then(|p| all.iter().find(|s| name(s) == *p).cloned()).or_else(|| manager.as_ref()?.GetCurrentSession().ok()).or_else(|| all.first().cloned());
                 let same = matches!((&watch, &chosen), (Some(w), Some(c)) if w.session == *c);

@@ -302,7 +302,7 @@ impl App {
             language: os::language::start(link.post(Msg::Language)),
             audio: audio::start(link.post(Msg::Sound)),
             art: media::artwork::worker(link.post(Msg::Artwork)),
-            media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
+            media: media::start_with_feedback(link.post(Msg::Track), link.post(Msg::Players), link.post(|()| Msg::PlaybackFailed)),
             net: net::start(link.post(Msg::Net)),
             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
             light: power::brightness(link.post(Msg::Screens)),
@@ -1017,6 +1017,14 @@ impl App {
             Msg::Players(players) => {
                 st.players = players;
                 self.dirty |= topic::PLAYERS;
+            }
+            Msg::PlaybackFailed => {
+                let reason = match smooth_core::i18n::language_code() {
+                    "zh-cn" => "无法控制当前播放器，请重新打开音乐面板。",
+                    "zh-tw" => "無法控制目前的播放器，請重新開啟音樂面板。",
+                    _ => "Could not reach the player. Reopen the music panel.",
+                };
+                self.say(tr("Music"), reason);
             }
             Msg::Track(mut t) => {
                 // An old slider must never carry a drag across a player change.

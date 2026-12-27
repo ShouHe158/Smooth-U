@@ -200,20 +200,39 @@ fn controls(d: &IMMDevice) -> Result<Vec<Control>> {
         Ok(out)
     }
 }
+pub(crate) struct MusicOutput {
+    pub pid: u32,
+    pub exe: String,
+    pub active: bool,
+    pub signal: Option<bool>,
+}
+
+/// Read one level from this session's mixer meter. Mute and zero app volume
+/// make a low reading ambiguous; neither is a pause command.
+fn signal(c: &IAudioSessionControl2, v: &ISimpleAudioVolume) -> Option<bool> {
+    unsafe {
+        if v.GetMute().ok()?.as_bool() || v.GetMasterVolume().ok()? <= 0.0 {
+            return None;
+        }
+        Some(c.cast::<IAudioMeterInformation>().ok()?.GetPeakValue().ok()? > 0.0)
+    }
+}
+
 /// Scan all playback endpoints: a music player can use a non-default device.
-pub(crate) fn music_outputs(accept: impl Fn(&str) -> bool) -> Result<Vec<(u32, String, bool)>> {
+pub(crate) fn music_outputs(accept: impl Fn(&str) -> bool, meter: impl Fn(&str) -> bool) -> Result<Vec<MusicOutput>> {
     let mut out = Vec::new();
     unsafe {
         let devices = enumerator()?.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
         for i in 0..devices.GetCount()? {
             let Ok(d) = devices.Item(i) else { continue };
-            for (c, _, exe) in controls(&d).unwrap_or_default() {
+            for (c, v, exe) in controls(&d).unwrap_or_default() {
                 if !accept(&exe) {
                     continue;
                 }
                 let Ok(pid) = c.GetProcessId() else { continue };
                 let active = c.GetState().is_ok_and(|x| x == AudioSessionStateActive);
-                out.push((pid, exe, active));
+                let signal = if active && meter(&exe) { signal(&c, &v) } else { None };
+                out.push(MusicOutput { pid, exe, active, signal });
             }
         }
     }
@@ -420,7 +439,7 @@ fn matches_player(source: &str, exe: &str) -> bool {
 }
 fn player_pid(source: &str) -> Option<u32> {
     let mut matches = Vec::new();
-    for (pid, exe, active) in music_outputs(|_| true).ok()? {
+    for MusicOutput { pid, exe, active, .. } in music_outputs(|_| true, |_| false).ok()? {
         if pid != 0 && active && (matches_player(source, &exe) || crate::wins::process_aumid(pid).is_some_and(|s| !s.is_empty() && source.eq_ignore_ascii_case(&s))) {
             matches.push(pid);
         }
