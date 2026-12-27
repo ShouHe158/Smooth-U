@@ -186,25 +186,40 @@ fn transport(player: &Desktop, button: Button) -> bool {
     let minimized = unsafe { IsIconic(h) }.as_bool();
     let mut command = Command::new(&player.track.app);
     command.arg(arg).creation_flags(CREATE_NO_WINDOW.0).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    let Ok(mut child) = command.spawn() else { return false };
-    // The existing client may raise its main window when it receives a URL.
-    // Restore just that window's prior tray/minimized state, on the media worker.
-    let deadline = Instant::now() + Duration::from_millis(400);
-    loop {
-        let exited = child.try_wait().ok().flatten();
-        if (!visible || minimized) && unsafe { IsWindowVisible(h).as_bool() && (!visible || !IsIconic(h).as_bool()) } {
-            if player.target() == Some(h) {
-                let _ = unsafe { ShowWindowAsync(h, if visible { SW_SHOWMINNOACTIVE } else { SW_HIDE }) };
+    let Ok(child) = command.spawn() else { return false };
+    if !visible || minimized {
+        let player = player.clone();
+        util::thread("music-window", move || restore_window(&player, child, visible));
+    }
+    true
+}
+
+// The URI launcher can take over a second to exit. The original window may
+// be raised *after* that exit. Keep this bounded wait off the media thread.
+fn restore_window(player: &Desktop, mut child: std::process::Child, visible: bool) {
+    let h = util::hwnd(player.window);
+    let mut deadline = Instant::now() + Duration::from_secs(3);
+    let mut delivered = false;
+    while Instant::now() < deadline {
+        if !delivered {
+            match child.try_wait() {
+                Ok(Some(code)) if code.success() => {
+                    delivered = true;
+                    deadline = deadline.min(Instant::now() + Duration::from_millis(400));
+                }
+                Ok(None) => {}
+                _ => return,
             }
-            return exited.is_none_or(|status| status.success());
         }
-        if let Some(status) = exited {
-            return status.success();
+        if unsafe { IsWindowVisible(h).as_bool() && (!visible || !IsIconic(h).as_bool()) } {
+            // Let the client's pending restore finish before minimizing it again.
+            std::thread::sleep(Duration::from_millis(65));
+            if player.target() == Some(h) {
+                let _ = unsafe { ShowWindowAsync(h, if visible { SW_MINIMIZE } else { SW_HIDE }) };
+            }
+            return;
         }
-        if Instant::now() >= deadline {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(15));
     }
 }
 
