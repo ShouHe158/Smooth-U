@@ -36,6 +36,98 @@ pub enum StashKind {
     },
 }
 
+/// A short, plain-text label for the last copy. Never use the original as a
+/// fallback: an empty result includes content unsuitable for a visible bar.
+pub fn copy_preview(kind: &StashKind) -> Option<String> {
+    let raw = match kind {
+        StashKind::Code { .. } | StashKind::Image(_) => return None,
+        StashKind::Text(s) => s.as_str(),
+        StashKind::Files(files) => match files.as_slice() {
+            [] => return None,
+            [path] => path.trim_end_matches(['/', '\\']).rsplit(['/', '\\', ':']).next()?,
+            _ => return Some(crate::i18n::plural(files.len() as u64, "item", "items")),
+        },
+    };
+    // Inspect beyond the cut so that a code or token straddling it is caught.
+    // Limit work even for very large copies. Drop invisible direction controls.
+    let head: String =
+        raw.chars().take(256).filter(|c| (c.is_whitespace() || !c.is_control()) && !matches!(*c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')).collect();
+    let line = head.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.is_empty() || sensitive_copy(&line) {
+        return None;
+    }
+    Some(line.chars().take(64).collect())
+}
+
+/// Best-effort screening, not a guarantee that arbitrary prose is private.
+fn sensitive_copy(line: &str) -> bool {
+    let mut digits = 0;
+    for c in line.chars() {
+        if c.is_numeric() {
+            digits += 1;
+            if digits >= 13 {
+                return true; // Card numbers, including groups separated by spaces or dashes.
+            }
+        } else if !matches!(c, ' ' | '-') {
+            digits = 0;
+        }
+    }
+    if ((4..=8).contains(&digits) && line.chars().all(|c| c.is_numeric() || c == ' ')) || crate::codes::find(line).is_some() {
+        return true;
+    }
+    let low = line.to_ascii_lowercase();
+    let hints = ["密码", "密碼", "口令", "密钥", "密鑰", "私钥", "私鑰", "令牌", "验证码", "驗證碼", "api key", "api_key", "api-key", "private key", "private_key", "access_key", "accesskey"];
+    if hints.iter().any(|s| low.contains(s)) {
+        return true;
+    }
+    for word in low.split_whitespace() {
+        let fields = if let Some((_, address)) = word.split_once("://") {
+            if address.split(['/', '?', '#']).next().is_some_and(|host| host.contains('@')) {
+                return true;
+            }
+            // Ordinary URLs may include documentation about passwords in their path.
+            address.split_once(['?', '#']).map_or("", |(_, query)| query)
+        } else {
+            word
+        };
+        if fields.split(['?', '&', '#', ';']).any(|field| field.split_once('=').is_some_and(|(key, _)| matches!(key, "key" | "auth" | "sig" | "signature" | "code" | "session" | "jwt"))) {
+            return true;
+        }
+        if fields
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|key| matches!(key, "password" | "passwd" | "pwd" | "passphrase" | "passcode" | "secret" | "apikey" | "token" | "authorization" | "bearer" | "otp" | "sessionid" | "accesstoken"))
+        {
+            return true;
+        }
+    }
+    line.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '-')).any(opaque_copy)
+        || (line.len() >= 8
+            && line.is_ascii()
+            && !line.contains([' ', '/', '\\', '.'])
+            && line.bytes().any(|b| b.is_ascii_punctuation() && !matches!(b, b'-' | b'_'))
+            && line.bytes().any(|b| b.is_ascii_digit())
+            && line.bytes().any(|b| b.is_ascii_alphabetic()))
+}
+
+fn opaque_copy(s: &str) -> bool {
+    if s.len() < 12 || !s.is_ascii() {
+        return false;
+    }
+    if ["ghp_", "github_pat_", "glpat-", "sk-", "xoxb-", "eyJ"].iter().any(|p| s.starts_with(p)) {
+        return true;
+    }
+    if s.len() >= 24 && s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return true;
+    }
+    if s.len() < 20 {
+        return false;
+    }
+    // A long readable URL slug or heading often has separators and no digits.
+    let mixed = s.bytes().any(|b| b.is_ascii_digit()) || s.bytes().any(|b| b.is_ascii_uppercase());
+    let distinct = s.bytes().fold(0_u128, |seen, b| seen | (1_u128 << b)).count_ones();
+    (mixed && distinct >= 13 || s.len() >= 24 && distinct >= 17) && (!s.contains(['-', '_']) || s.bytes().filter(u8::is_ascii_digit).count() >= 3)
+}
+
 /// What is known about a picture besides its name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -300,6 +392,35 @@ mod tests {
     }
     fn image(n: impl std::fmt::Display) -> StashKind {
         StashKind::Image(format!("{n}.png"))
+    }
+
+    #[test]
+    fn copy_preview_is_short_and_single_line() {
+        assert_eq!(copy_preview(&text("  周末见！\r\n\tSee you at 10.  ")).as_deref(), Some("周末见！ See you at 10."));
+        assert_eq!(copy_preview(&text(&"花".repeat(90))).unwrap(), "花".repeat(64));
+        let url = "https://example.org/guides/password-reset?page=2";
+        assert_eq!(copy_preview(&text(url)).as_deref(), Some(url));
+        assert_eq!(copy_preview(&text("report-2026")).as_deref(), Some("report-2026"));
+        assert_eq!(copy_preview(&text(" \t\n")), None);
+    }
+
+    #[test]
+    fn copy_preview_omits_paths_and_non_text_contents() {
+        let files = |items: &[&str]| StashKind::Files(items.iter().map(|s| s.to_string()).collect());
+        assert_eq!(copy_preview(&files(&[r"C:\Garden\春日计划.md"])).as_deref(), Some("春日计划.md"));
+        assert_eq!(copy_preview(&files(&["a.txt", "b.txt"])), Some(crate::i18n::plural(2, "item", "items")));
+        assert_eq!(copy_preview(&files(&[])), None);
+        assert_eq!(copy_preview(&image(1)), None);
+        assert_eq!(copy_preview(&StashKind::Code { code: "TEST".into(), from: "Demo".into() }), None);
+    }
+
+    #[test]
+    fn copy_preview_screens_sensitive_patterns_before_truncating() {
+        for s in ["0000", "１２３４５６", "0000 0000 0000 0000", "密码：示例", "API_KEY=demo", "Bearer demo", "https://example.org/?token=demo", "Aa0!Demo", "abcdefghijklmnopqrstuvwxyz012345"]
+        {
+            assert_eq!(copy_preview(&text(s)), None);
+        }
+        assert_eq!(copy_preview(&text(&format!("{} token=demo", "字".repeat(60)))), None);
     }
     const SHOT: Picture = Picture { w: 8, h: 6, bytes: 900, shot: true };
 
