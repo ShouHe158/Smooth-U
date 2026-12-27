@@ -1021,7 +1021,15 @@ impl App {
                         _ => self.grab = crate::input::Grab::None,
                     }
                 }
-                st.track = t;
+                let was_visible = st.music_visible();
+                st.set_track(t);
+                let visible = st.music_visible();
+                if was_visible != visible {
+                    self.dirty |= topic::APPS;
+                }
+                if !visible && self.panel() == Some(&What::Widget(Island::Music)) {
+                    self.close(true);
+                }
                 self.update_art();
             }
             Msg::Artwork((key, p)) => {
@@ -1841,6 +1849,9 @@ impl App {
 
     /// Open a panel. `from`: what it belongs to; found out when not given.
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
+        if what == What::Widget(Island::Music) && !self.st.music_visible() {
+            return;
+        }
         if what != What::Start {
             self.release_start();
         }

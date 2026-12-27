@@ -397,6 +397,8 @@ pub struct State {
     pub wanted: RefCell<HashSet<String>>,
 
     pub track: Option<os::media::Track>,
+    /// Desktop players may expose the last song before they start playing anything.
+    music_started: bool,
     pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     pub levels: [f32; os::audio::BANDS],
@@ -494,6 +496,7 @@ impl State {
             icons: Default::default(),
             wanted: Default::default(),
             track: None,
+            music_started: false,
             players: vec![],
             cover: None,
             levels: Default::default(),
@@ -629,6 +632,19 @@ impl State {
             own
         }
     }
+    pub fn set_track(&mut self, track: Option<os::media::Track>) {
+        self.music_started = track.as_ref().is_some_and(|t| {
+            t.playing
+                || (t.has_timeline() && t.position > 0.0 && t.position < t.duration)
+                || (self.music_started && self.track.as_ref().is_some_and(|old| old.app == t.app && old.title == t.title && old.artist == t.artist))
+        });
+        self.track = track;
+    }
+
+    pub fn music_visible(&self) -> bool {
+        self.cfg.bar.show_music && self.track.as_ref().is_some_and(|t| t.playing || self.music_started)
+    }
+
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);

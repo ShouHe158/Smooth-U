@@ -621,14 +621,7 @@ fn music_width(screen: f32) -> f32 {
 
 fn music(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
-    let Some(t) = &st.track else {
-        f.gap(13.0);
-        f.icon(g::HEADPHONES, 16.0, c.accent);
-        f.gap(7.0);
-        f.text(tr("Music"), 13.0, 600, c.text);
-        f.gap(15.0);
-        return;
-    };
+    let Some(t) = st.track.as_ref().filter(|_| st.music_visible()) else { return };
     f.add(music_width(ctx.w), |ui, mut r| {
         let tint = music_color(st);
         r.cut_left(6.0);

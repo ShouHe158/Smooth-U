@@ -17,9 +17,14 @@ pub const STRIP: f32 = INSET + bar::H + MARGIN - 1.0;
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
-    let order = &st.cfg.bar.order;
-    let mid = order.iter().position(|i| *i == Island::Pill).or_else(|| order.iter().position(|i| *i == Island::Status)).unwrap_or(order.len() / 2);
-    let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
+    // A hidden player keeps its saved slot, but takes no part in sizing, overflow or alignment.
+    let music = st.music_visible();
+    let visible = |i: &Island| music || *i != Island::Music;
+    let order = || st.cfg.bar.order.iter().copied().filter(visible);
+    let index = |kind| order().position(|i| i == kind);
+    let mid = index(Island::Pill).or_else(|| index(Island::Status)).unwrap_or_else(|| order().count() / 2);
+    let custom = st.cfg.bar.positions.keys().any(visible);
+    let mut items: Vec<_> = order().map(|kind| Item { kind, w: if kind == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, kind).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
     // The apps take what the others leave.
@@ -32,7 +37,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             break;
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
-        let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
+        let far = |i: &Item<Island>| index(i.kind).unwrap_or(mid).abs_diff(mid);
         let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
         items.retain(|i| i.kind != out);
     }
@@ -40,9 +45,9 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
     // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The rest stays in the middle.
-    let corner = items.pop_if(|i| st.cfg.bar.positions.is_empty() && i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
+    let corner = items.pop_if(|i| !custom && i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
     let mut placed = row(&items, ctx.w, GAP);
-    if !st.cfg.bar.positions.is_empty() {
+    if custom {
         let occupied = items.iter().map(|i| i.w).sum::<f32>() + GAP * items.len().saturating_sub(1) as f32;
         let free = (ctx.w - MARGIN * 2.0 - occupied).max(0.0);
         let mut left = MARGIN;
@@ -61,7 +66,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     });
     if let Some((i, s)) = grown {
         // A panel stays over its island, and one from the side opens away from the pill.
-        let at = order.iter().position(|o| *o == i).unwrap_or(mid);
+        let at = index(i).unwrap_or(mid);
         let hold = match at.cmp(&mid) {
             Ordering::Less => 1.0,
             Ordering::Equal => 0.5,
@@ -167,6 +172,73 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+    #[test]
+    fn music_keeps_its_place_on_pause_and_returns_app_slots_on_stop() {
+        use Island::*;
+        let sh = shared();
+        let track = |playing| smooth_platform::media::Track {
+            app: "Player".into(),
+            desktop: None,
+            title: "Example".into(),
+            artist: String::new(),
+            cover: None,
+            playing,
+            rate: 1.0,
+            position: 30.0,
+            duration: 100.0,
+            timeline_valid: true,
+            at: std::time::Instant::now(),
+            can_next: true,
+            can_prev: true,
+            can_seek: true,
+            sources: 1,
+        };
+        for custom in [false, true] {
+            let (mut ctx, mut st) = screen(1080., 900.);
+            st.cfg.bar.all_screens = false;
+            st.tasks = vec![smooth_core::tasks::Task::default(); 48];
+            st.cfg.bar.show_music = true;
+            st.cfg.bar.order = vec![Apps, Status];
+            if custom {
+                st.cfg.bar.position_island(Apps, 0);
+                st.cfg.bar.position_island(Status, 100);
+            }
+            let idle = islands(&st, &sh, &mut ctx, None);
+            let idle_slots = ctx.apps;
+            st.cfg.bar.order.insert(1, Music);
+            if custom {
+                st.cfg.bar.position_island(Music, 25);
+            }
+            let positions = st.cfg.bar.positions.clone();
+            assert_eq!(islands(&st, &sh, &mut ctx, None), idle);
+            assert_eq!(ctx.apps, idle_slots);
+
+            st.set_track(Some(track(true)));
+            let active = islands(&st, &sh, &mut ctx, None);
+            let active_slots = ctx.apps;
+            assert!(active_slots < idle_slots);
+            assert_eq!(active.iter().map(|p| p.0).collect::<Vec<_>>(), [Apps, Music, Status]);
+            assert!(active.windows(2).all(|p| p[0].1.right() + GAP <= p[1].1.x));
+            for playing in [false, true] {
+                st.set_track(Some(track(playing)));
+                assert_eq!(islands(&st, &sh, &mut ctx, None), active);
+                assert_eq!(ctx.apps, active_slots);
+            }
+            st.cfg.bar.show_music = false;
+            assert_eq!(islands(&st, &sh, &mut ctx, None), idle);
+            assert_eq!(ctx.apps, idle_slots);
+            st.cfg.bar.show_music = true;
+            assert_eq!(islands(&st, &sh, &mut ctx, None), active);
+
+            st.set_track(None);
+            for grown in [None, Some((Music, (384., 500.)))] {
+                assert_eq!(islands(&st, &sh, &mut ctx, grown), idle);
+                assert_eq!(ctx.apps, idle_slots);
+            }
+            assert_eq!(st.cfg.bar.order, [Apps, Music, Status]);
+            assert_eq!(st.cfg.bar.positions, positions);
         }
     }
     #[test]

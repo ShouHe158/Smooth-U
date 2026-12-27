@@ -365,7 +365,12 @@ fn rows(l: &mut List, p: Page) {
                 _ => ("Show the center pill", "Show greetings, music and timers. When hidden, right-click the clock to open Home."),
             };
             l.toggle(label, note, cfg.bar.show_pill, |c| c.bar.show_pill ^= true);
-            l.toggle(tr("Music"), "", cfg.bar.show_music, |c| c.bar.show_music ^= true);
+            let note = match smooth_core::i18n::language_code() {
+                "zh-cn" => "开始播放时显示，暂停时保留，停止或退出播放器后隐藏。",
+                "zh-tw" => "開始播放時顯示，暫停時保留，停止或退出播放器後隱藏。",
+                _ => "Show during playback and pause. Hide when playback stops or the player exits.",
+            };
+            l.toggle(tr("Music"), note, cfg.bar.show_music, |c| c.bar.show_music ^= true);
             l.toggle(tr("Show input language"), tr("Click the language beside the clock to switch keyboards"), cfg.bar.input_language, |c| c.bar.input_language ^= true);
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));

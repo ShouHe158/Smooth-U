@@ -158,18 +158,20 @@ mod tests {
         use super::super::select;
         let mut local = Desktop { track: track("cloudmusic.exe", "Song".into(), "Artist".into(), true), pid: 1, window: 1 };
         let web = track("Chrome", "Video".into(), String::new(), true);
-        let choose = |d: &Desktop, p| select(Some(web.clone()), std::slice::from_ref(d), p, 2).unwrap();
+        let choose = |d: &Desktop, p| select(Some(web.clone()), &[d], p, 2, None).unwrap();
         assert_eq!(choose(&local, None).title, "Song");
         assert_eq!(choose(&local, Some("Chrome")).title, "Video");
         local.track.playing = false;
+        let paused_web = Track { playing: false, ..web.clone() };
+        assert_eq!(select(Some(paused_web), &[&local], None, 2, Some(&local.track)).unwrap().title, "Song");
         assert_eq!(choose(&local, None).title, "Video");
         assert_eq!(choose(&local, Some("cloudmusic.exe")).sources, 2);
         assert_eq!(choose(&local, Some("cloudmusic.exe")).title, "Song");
         local.track.playing = true;
         let mut native = track("NetEase.CloudMusic", "Native".into(), "Singer".into(), true);
         native.desktop = None;
-        assert_eq!(select(Some(native), &[local], None, 1).unwrap().title, "Native");
-        assert!(select(None, &[], None, 0).is_none());
+        assert_eq!(select(Some(native), &[&local], None, 1, None).unwrap().title, "Native");
+        assert!(select(None, &[], None, 0, None).is_none());
     }
 
     #[test]

@@ -279,16 +279,26 @@ impl Drop for Watch {
     }
 }
 
-fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usize) -> Result<Track> {
+// A stopped source can keep reporting its previous title and a non-zero position.
+fn playback(status: GlobalSystemMediaTransportControlsSessionPlaybackStatus) -> Option<bool> {
+    use GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status;
+    match status {
+        Status::Playing => Some(true),
+        Status::Paused | Status::Changing => Some(false),
+        _ => None,
+    }
+}
+
+fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usize) -> Result<Option<Track>> {
     let i = s.GetPlaybackInfo()?;
+    let Some(playing) = playback(i.PlaybackStatus()?) else { return Ok(None) };
     let c = i.Controls()?;
-    let playing = i.PlaybackStatus()? == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
     let rate = playback_rate(i.PlaybackRate().and_then(|r| r.Value()).ok());
     let t = Timeline::read(s).unwrap_or_default();
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
     let at = Instant::now();
     let (position, duration, timeline_valid) = t.sample(now, playing, rate);
-    Ok(Track {
+    Ok(Some(Track {
         app: s.SourceAppUserModelId()?.to_string(),
         desktop: None,
         title: song.0.clone(),
@@ -304,18 +314,24 @@ fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usiz
         can_prev: c.IsPreviousEnabled()?,
         can_seek: c.IsPlaybackPositionEnabled()? && duration > 0.0,
         sources,
-    })
+    }))
 }
 
 // Prefer native metadata for the same app, but a playing desktop client
 // should not be masked by a browser. An explicit source choice always wins.
-fn select(native: Option<Track>, desktop: &[desktop::Desktop], picked: Option<&str>, sources: usize) -> Option<Track> {
+fn select(native: Option<Track>, desktop: &[&desktop::Desktop], picked: Option<&str>, sources: usize, previous: Option<&Track>) -> Option<Track> {
     let mut local = desktop.iter().map(|d| &d.track).filter(|t| native.as_ref().is_none_or(|n| !desktop::matches(&t.app, &n.app)));
     let selected = local.clone().find(|t| picked.is_some_and(|p| p == t.app || desktop::matches(&t.app, p))).or_else(|| {
         if picked.is_some() && native.is_some() {
             return None;
         }
-        local.clone().find(|t| t.playing).or_else(|| if native.is_none() { local.next() } else { None })
+        local.clone().find(|t| t.playing).or_else(|| {
+            if native.as_ref().is_some_and(|t| t.playing) {
+                return None;
+            }
+            // Keep a paused desktop player ahead of an unrelated, idle browser.
+            local.clone().find(|t| previous.is_some_and(|p| p.app == t.app && p.title == t.title)).or_else(|| if native.is_none() { local.next() } else { None })
+        })
     });
     if let Some(t) = selected {
         let mut t = t.clone();
@@ -430,8 +446,8 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
             } else {
                 song = Default::default();
             }
-            let native = watch.as_ref().and_then(|w| read(&w.session, &song, ids.len()).ok()).filter(|t| !t.title.trim().is_empty());
-            let mut now = select(native, &desktops, picked.as_deref(), ids.len());
+            let native = watch.as_ref().and_then(|w| read(&w.session, &song, ids.len()).ok().flatten()).filter(|t| !t.title.trim().is_empty());
+            let mut now = select(native, &extras, picked.as_deref(), ids.len(), last.as_ref());
             if let (Some(prev), Some(t)) = (&last, &mut now) {
                 if t.desktop.is_some() && prev.desktop.is_some() && t.app == prev.app && t.title == prev.title && t.artist == prev.artist && t.playing == prev.playing {
                     t.at = prev.at;
@@ -461,6 +477,17 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_discards_stale_metadata_but_pause_keeps_it() {
+        use GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status;
+        for status in [Status::Stopped, Status::Closed, Status::Opened] {
+            assert_eq!(playback(status), None);
+        }
+        assert_eq!(playback(Status::Playing), Some(true));
+        assert_eq!(playback(Status::Paused), Some(false));
+        assert_eq!(playback(Status::Changing), Some(false));
+    }
 
     fn timeline() -> Timeline {
         Timeline { start: 100_000_000, end: 700_000_000, position: 155_000_000, updated: 1_700_000_000.0 }

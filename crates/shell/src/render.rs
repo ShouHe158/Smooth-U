@@ -88,9 +88,25 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
-        "music-idle" => {
-            st.track = None;
-            What::Widget(Island::Music)
+        "music-idle" | "music-playing" | "music-paused" | "music-stopped" => {
+            st.cfg.bar.order = vec![Island::Memory, Island::Cpu, Island::Network, Island::Status, Island::Music, Island::Apps, Island::ShowDesktop];
+            match name {
+                "music-idle" => {
+                    let mut idle = st.track.clone()?;
+                    st.set_track(None);
+                    idle.playing = false;
+                    idle.position = 0.;
+                    st.set_track(Some(idle));
+                }
+                "music-paused" => {
+                    let mut paused = st.track.clone()?;
+                    paused.playing = false;
+                    st.set_track(Some(paused));
+                }
+                "music-stopped" => st.set_track(None),
+                _ => {}
+            }
+            return Some(vec![]);
         }
         "desktop-music" | "music-local" => {
             let t = st.track.as_mut()?;
@@ -617,7 +633,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let cover = Arc::new(Pixels { w: 96, h: 96, bgra: cover });
     let tint = smooth_core::color::accent(&cover.rgba());
     st.cover = Some((cover.clone(), Bitmap::new(96, 96, cover.bgra.clone()), tint));
-    st.track = Some(os::media::Track {
+    st.set_track(Some(os::media::Track {
         app: "MSEdge".into(),
         desktop: None,
         title: "Northern Lights".into(),
@@ -633,7 +649,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         can_prev: true,
         can_seek: true,
         sources: 2,
-    });
+    }));
     let dev = |id: &str, name: &str, h| os::audio::Device { id: id.into(), name: name.into(), headphones: h };
     let ses = |exe: &str, volume, muted| os::audio::Session { exe: exe.into(), volume, muted, playing: true };
     st.sound = os::audio::Sound {
