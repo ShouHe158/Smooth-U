@@ -124,7 +124,7 @@ impl Island {
         Island::Tray,
         Island::ShowDesktop,
     ];
-    /// The pill and the apps are the bar itself; the rest can be switched off.
+    /// Protected from overflow when present. The pill has its own visibility switch.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
     }
@@ -189,6 +189,8 @@ pub struct Look {
 pub struct Bar {
     pub shadow: BarShadow,
     pub input_language: bool,
+    /// Older configurations always contained a pill in the order. Only show it by explicit choice.
+    pub show_pill: bool,
     /// Percentage of the row's unused space to put before each island.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub positions: BTreeMap<Island, u8>,
@@ -429,7 +431,8 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, ShowDesktop],
+            order: vec![Disk, Memory, Cpu, Status, Apps, ShowDesktop],
+            show_pill: false,
             input_language: true,
             shadow: BarShadow::default(),
             positions: BTreeMap::new(),
@@ -542,11 +545,15 @@ impl Config {
             self.general.language = crate::i18n::AUTO.into();
         }
         let mut seen = std::collections::HashSet::new();
-        self.bar.order.retain(|i| seen.insert(*i));
-        for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
+        self.bar.order.retain(|i| (self.bar.show_pill || *i != Island::Pill) && seen.insert(*i));
+        for (must, at) in [(Island::Status, 0), (Island::Apps, usize::MAX)] {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
+        }
+        if self.bar.show_pill && !self.bar.order.contains(&Island::Pill) {
+            let at = self.bar.order.iter().position(|i| *i == Island::Apps).unwrap_or(self.bar.order.len() / 2);
+            self.bar.order.insert(at, Island::Pill);
         }
         self.bar.repair_positions();
         self.bar.hide_delay_ms = self.bar.hide_delay_ms.min(3000);
@@ -636,7 +643,7 @@ mod tests {
     #[test]
     fn position_roundtrip_and_reorder() {
         use Island::*;
-        let mut c = Config::parse("[bar]\norder = ['status','pill','apps']");
+        let mut c = Config::parse("[bar]\nshow_pill = true\norder = ['status','pill','apps']");
         assert!(c.bar.input_language);
         c.bar.input_language = false;
         c.bar.position_island(Status, 0);
@@ -729,10 +736,27 @@ mod tests {
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
         assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
-        for must in [Island::Pill, Island::Apps, Island::Status] {
+        for must in [Island::Apps, Island::Status] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());
+    }
+    #[test]
+    fn existing_bar_keeps_status_tray_and_app_order_without_the_greeting() {
+        use Island::*;
+        assert!(!Config::default().bar.order.contains(&Pill));
+        let mut c = Config::parse("[bar]\norder = ['memory','cpu','network','tray','status','pill','apps','desktop']\ntray_pins = ['utility']");
+        let hidden = vec![Memory, Cpu, Network, Tray, Status, Apps, ShowDesktop];
+        assert_eq!(c.bar.order, hidden);
+        assert_eq!(c.bar.tray_pins, ["utility"]);
+        for show in [true, false, true, false] {
+            c.bar.show_pill = show;
+            c.repair();
+            let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
+            assert_eq!(saved, c);
+            assert_eq!(saved.bar.order.iter().filter(|&&i| i == Pill).count(), usize::from(show));
+            assert_eq!(saved.bar.order.into_iter().filter(|i| *i != Pill).collect::<Vec<_>>(), hidden);
+        }
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

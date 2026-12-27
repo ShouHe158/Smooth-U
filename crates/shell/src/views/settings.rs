@@ -357,6 +357,12 @@ fn rows(l: &mut List, p: Page) {
                 q.cut_right(12.0);
                 l.ui.slider(q.cut_right(slider).center(slider, 28.0), percent as f32 / 100.0, None, tr("Horizontal position"), Slide::Position(selected, cfg.bar.positions.clone()));
             }
+            let (label, note) = match smooth_core::i18n::language_code() {
+                "zh-cn" => ("显示中间胶囊", "显示问候语、音乐和计时等内容。关闭后可右键时钟打开主页。"),
+                "zh-tw" => ("顯示中間膠囊", "顯示問候語、音樂和計時等內容。關閉後可右鍵時鐘開啟首頁。"),
+                _ => ("Show the center pill", "Show greetings, music and timers. When hidden, right-click the clock to open Home."),
+            };
+            l.toggle(label, note, cfg.bar.show_pill, |c| c.bar.show_pill ^= true);
             l.toggle(tr("Show input language"), tr("Click the language beside the clock to switch keyboards"), cfg.bar.input_language, |c| c.bar.input_language ^= true);
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));

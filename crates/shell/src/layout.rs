@@ -18,7 +18,7 @@ pub const STRIP: f32 = INSET + bar::H + MARGIN - 1.0;
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let order = &st.cfg.bar.order;
-    let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
+    let mid = order.iter().position(|i| *i == Island::Pill).or_else(|| order.iter().position(|i| *i == Island::Status)).unwrap_or(order.len() / 2);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
@@ -87,7 +87,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
 /// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
-    let inset = MARGIN + bar::pill_height(st) + gap;
+    let inset = MARGIN + if st.cfg.bar.show_pill { bar::pill_height(st) } else { bar::H } + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
@@ -145,6 +145,30 @@ mod tests {
         }
     }
     #[test]
+    fn hidden_pill_has_no_gap_or_hit_area_and_leaves_the_clock_available() {
+        use Island::*;
+        let sh = shared();
+        for edge in [Edge::Bottom, Edge::Top] {
+            for width in [800., 1706.67, 2560.] {
+                let (mut ctx, mut st) = screen(width, 1024.);
+                st.cfg.bar.edge = edge;
+                st.cfg.bar.order = vec![Memory, Cpu, Network, Tray, Status, Pill, Apps, ShowDesktop];
+                st.cfg.repair();
+                for grown in [None, Some((Status, (384., 500.)))] {
+                    let v = islands(&st, &sh, &mut ctx, grown);
+                    assert!(!v.iter().any(|p| p.0 == Pill));
+                    let status = v.iter().find(|p| p.0 == Status).unwrap().1;
+                    if grown.is_none() {
+                        let apps = v.iter().find(|p| p.0 == Apps).unwrap().1;
+                        assert!((apps.x - status.right() - GAP).abs() < 1.0);
+                    } else {
+                        assert_eq!(status.w, 384.);
+                    }
+                }
+            }
+        }
+    }
+    #[test]
     fn tray_only_takes_space_for_visible_pins() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
@@ -176,7 +200,9 @@ mod tests {
         let sh = shared();
         for (w, h) in [(1920.0, 1080.0), (2560.0, 1440.0), (1366.0, 768.0), (1080.0, 1920.0)] {
             for grown in [None, Some((Island::Pill, (456.0, 700.0))), Some((Island::Status, (384.0, 500.0)))] {
-                let (mut ctx, st) = screen(w, h);
+                let (mut ctx, mut st) = screen(w, h);
+                st.cfg.bar.show_pill = true;
+                st.cfg.repair();
                 let v = islands(&st, &sh, &mut ctx, grown);
                 assert!(v.iter().any(|i| i.0 == Island::Pill));
                 if let Some((i, s)) = grown {
@@ -250,6 +276,8 @@ mod tests {
     fn the_button_for_the_desktop_goes_to_the_corner() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1536.4, 864.0);
+        st.cfg.bar.show_pill = true;
+        st.cfg.repair();
         st.cfg.bar.order.retain(|i| *i != Island::ShowDesktop);
         let before = islands(&st, &sh, &mut ctx, None);
         st.cfg.bar.order.push(Island::ShowDesktop);

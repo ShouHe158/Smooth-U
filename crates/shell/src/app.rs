@@ -1415,12 +1415,13 @@ impl App {
         keys::WIN.store(on && g.win_key, Relaxed);
         let alt_tab = self.run.controls_shell() && g.alt_tab;
         keys::ALT_TAB.store(alt_tab, Relaxed);
-        keys::VOLUME.store(on && g.media_keys, Relaxed);
+        let volume = g.media_keys && self.st.cfg.bar.show_pill;
+        keys::VOLUME.store(on && volume, Relaxed);
         // The list of Windows does the job when ours has nothing to show.
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips) {
+        if win_only || alt_tab || on && (g.win_key || volume || clips) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -1644,7 +1645,7 @@ impl App {
             let cargo = self.shown.cargo.as_ref().is_some_and(|c| s.concerns(c)) || self.taking.as_ref().is_some_and(|t| s.touches(t.size, t.at));
             let menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
             // A screenshot preview can float above the pill while the other islands stay hidden.
-            let shot = panel.is_some() && self.panel() == Some(&What::Shot);
+            let shot = self.st.cfg.bar.show_pill && panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
             let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
             let compact = !full && self.st.cfg.compact.enabled && self.st.cfg.bar.hide != Hide::Never;
@@ -1655,7 +1656,7 @@ impl App {
                 revealed: self.revealed == Some(id),
                 used: panel == Some(false) && !shot && !compact_panel || panel.is_none() && menu && s.side != Side::Compact,
                 middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
-                news: pointed || shot || self.news(full) && !(compact && (compact_panel || menu)),
+                news: self.st.cfg.bar.show_pill && (pointed || shot || self.news(full) && !(compact && (compact_panel || menu))),
             });
             let delay = Duration::from_millis(self.st.cfg.bar.hide_delay_ms as u64);
             if !full && s.side == Side::Here && !s.bar.is_empty() && matches!(side, Side::Gone | Side::Compact | Side::Panel) && !delay.is_zero() {
@@ -1840,21 +1841,22 @@ impl App {
             Some(p) => p.monitor,
             None => self.here(),
         });
+        let anchor = if self.st.cfg.bar.show_pill { Island::Pill } else { Island::Status };
         let island = match &what {
             What::Widget(i) => *i,
             What::Clock | What::Weather | What::Quick(_) => Island::Status,
             What::Start => Island::Apps,
             What::Windows(_) => Island::Apps,
-            _ => Island::Pill,
+            _ => anchor,
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
             if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
-                return s.island(island).or_else(|| s.island(Island::Pill));
+                return s.island(island).or_else(|| s.island(anchor));
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
             let target = if matches!(what, What::Quick(_)) { &What::Quick(Quick::Main) } else { &what };
-            let bar = s.surface(Slot::Bar(island)).or_else(|| s.surface(Slot::Bar(Island::Pill)))?;
+            let bar = s.surface(Slot::Bar(island)).or_else(|| s.surface(Slot::Bar(anchor)))?;
             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
@@ -2373,7 +2375,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys && c.bar.show_pill, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
         };
         if g(&was) != g(&now) {
             self.take_over();

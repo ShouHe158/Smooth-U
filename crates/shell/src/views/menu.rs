@@ -104,6 +104,9 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             if st.update.newer().is_some() {
                 v = vec![i(g::DOWNLOAD, tr("Update Smooth U"), Act::Open(What::Update)), None];
             }
+            if !st.cfg.bar.show_pill {
+                v.push(i(g::HOME, tr("Home"), Act::Open(What::Home)));
+            }
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
                 i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
