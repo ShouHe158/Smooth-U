@@ -119,8 +119,9 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             t.timeline_valid = false;
             t.sources = 1;
             t.can_seek = false;
-            t.can_next = false;
-            t.can_prev = false;
+            t.can_next = true;
+            t.can_prev = true;
+            st.sound.sessions.push(os::audio::Session { exe: t.app.clone(), volume: 0.62, muted: false, playing: true });
             if name == "music-local" {
                 What::Widget(Island::Music)
             } else {
@@ -266,10 +267,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome2" => What::Welcome(2),
         _ => match name.split_once('-') {
             Some(("settings", p)) => What::Settings(page(p)?),
+            Some(("widget", "music")) => {
+                st.sound.sessions.push(os::audio::Session { exe: r"C:\Apps\msedge.exe".into(), volume: 0.62, muted: false, playing: true });
+                What::Widget(Island::Music)
+            }
             Some(("widget", i)) => What::Widget(island(i)?),
             Some(("pill", mode)) => {
                 if mode != "music" {
-                    st.track = None;
+                    st.set_track(None);
                 }
                 let soon = Instant::now() + Duration::from_secs(60);
                 match mode {

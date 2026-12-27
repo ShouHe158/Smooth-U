@@ -13,6 +13,7 @@ use smooth_platform::wins::Win;
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
+const MUSIC_CARD: f32 = 116.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -27,7 +28,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
-            Island::Music => (400.0, PAD * 2.0 + 116.0),
+            Island::Music => (400.0, PAD * 2.0 + MUSIC_CARD + TRANSPORT),
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
@@ -53,6 +54,51 @@ fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
     ui.text(s, h, 15.0, 600, ui.c.text);
 }
 
+fn music(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let Some(t) = &st.track else { return };
+    super::home::media(ui, a.cut_top(MUSIC_CARD));
+    let mut row = a.cut_bottom(32.0);
+    // Native sessions already have transport keys in the card. Desktop
+    // players keep their Open button even when they support these controls.
+    if t.desktop.is_some() && (t.can_prev || t.can_next) {
+        super::home::transport_keys(ui, row.cut_left(128.0), t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
+        row.cut_left(16.0);
+    }
+    let (label, unavailable) = match smooth_core::i18n::language_code() {
+        "zh-cn" => ("应用音量", "应用音量不可用"),
+        "zh-tw" => ("應用程式音量", "應用程式音量無法使用"),
+        _ => ("App volume", "App volume unavailable"),
+    };
+    let icon = row.cut_left(32.0);
+    let Some(session) = st.sound.player_session(&t.app, &st.wins) else {
+        ui.p.icon(g::SPEAKER, icon, 15.0, c.faint);
+        ui.text(unavailable, row, 12.5, 400, c.dim);
+        return;
+    };
+    let name = t.desktop.map_or_else(|| st.app_name(&session.exe), str::to_owned);
+    let level = session.volume.clamp(0.0, 1.0);
+    let glyph = if session.muted { g::MUTE } else { g::VOLUME[(level * 3.0).ceil() as usize] };
+    let mute = format!("{} {name}", if session.muted { tr("Unmute") } else { tr("Mute") });
+    let button = ui.icon_button(icon, glyph, &mute, Act::MuteApp(session.exe.clone(), !session.muted));
+    button.role = Role::Toggle(session.muted);
+    button.tip = Some(mute);
+
+    ui.right(&percent(level), row.cut_right(44.0), 12.5, 600, c.dim);
+    let slider = row.inset(8.0, 4.0);
+    let bar = slider.center(slider.w, 6.0);
+    let tint = if session.muted { c.faint } else { music_color(st) };
+    ui.p.fill(bar, 3.0, c.track);
+    ui.p.fill(rect(bar.x, bar.y, (bar.w * level).max(6.0), bar.h), 3.0, tint);
+    ui.p.circle(bar.x + bar.w * level, bar.cy(), 6.0, tint.mix(c.text, 0.25));
+    let volume = format!("{label} · {name}");
+    let spot = ui.spot(slider, &volume, 0.0, Act::Slide(Slide::App(session.exe.clone())));
+    spot.role = Role::Slider;
+    spot.glow = None;
+    spot.value = level;
+    spot.tip = Some(volume);
+}
+
 pub fn draw(ui: &mut Ui, w: &What) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
@@ -69,15 +115,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         _ => return,
     };
     match i {
-        Island::Music => {
-            if st.track.is_some() {
-                super::home::media(ui, a);
-            } else {
-                ui.p.icon(g::HEADPHONES, a.cut_top(52.).center(34., 34.), 28., c.accent);
-                ui.center(tr("Music"), a.cut_top(25.), 15., 600, c.text);
-                ui.center(tr("Nothing is playing"), a, 13., 400, c.dim);
-            }
-        }
+        Island::Music => music(ui, a),
         Island::Memory => {
             let s = &st.stats;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };

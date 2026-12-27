@@ -4,8 +4,8 @@ use super::Track;
 use crate::{util, wins};
 use std::time::Instant;
 use windows::core::BOOL;
-use windows::Win32::Foundation::{HWND, LPARAM};
-use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetAncestor, GetClassNameW, SendMessageTimeoutW, GA_ROOT, HWND_BROADCAST, SMTO_ABORTIFHUNG, SMTO_BLOCK, SMTO_ERRORONEXIT, WM_APPCOMMAND};
 
 fn brand(exe: &str) -> Option<&'static str> {
     match exe.rsplit(['\\', '/']).next()?.to_ascii_lowercase().as_str() {
@@ -65,8 +65,68 @@ pub(super) struct Desktop {
     pid: u32,
     window: isize,
 }
+
+fn cloud_music(exe: &str) -> bool {
+    exe.rsplit(['\\', '/']).next().is_some_and(|name| name.eq_ignore_ascii_case("cloudmusic.exe"))
+}
+
+fn cloud_main(h: HWND) -> bool {
+    let mut class = [0u16; 64];
+    let n = unsafe { GetClassNameW(h, &mut class) };
+    n > 0 && class[..n as usize].iter().copied().eq("OrpheusBrowserHost".encode_utf16()) && unsafe { GetAncestor(h, GA_ROOT) == h }
+}
+
+impl Desktop {
+    fn accepts(&self, pid: u32, exe: &str, main: bool) -> bool {
+        main && pid != 0 && pid == self.pid && cloud_music(exe) && self.track.app.eq_ignore_ascii_case(exe) && self.track.desktop == Some("网易云音乐")
+    }
+
+    fn target(&self) -> Option<HWND> {
+        let h = util::hwnd(self.window);
+        if !cloud_music(&self.track.app) || h.is_invalid() || h == HWND_BROADCAST || !wins::exists(self.window) {
+            return None;
+        }
+        let path = util::process_path(self.pid)?;
+        let main = cloud_main(h);
+        self.accepts(wins::pid(h), &path, main).then_some(h)
+    }
+
+    fn check_controls(&mut self) {
+        let available = self.target().is_some();
+        self.track.can_prev = available;
+        self.track.can_next = available;
+    }
+}
+
+fn app_command(command: super::Cmd) -> Option<LPARAM> {
+    // WM_APPCOMMAND puts the command ID in the high word and key modifiers in the low word.
+    let id = match command {
+        super::Cmd::Prev => 12,   // APPCOMMAND_MEDIA_PREVIOUSTRACK
+        super::Cmd::Next => 11,   // APPCOMMAND_MEDIA_NEXTTRACK
+        super::Cmd::Toggle => 14, // APPCOMMAND_MEDIA_PLAY_PAUSE
+        _ => return None,
+    };
+    Some(LPARAM(id << 16))
+}
+
+/// Recheck the exact window recorded by scan. Never substitute a new window or retry a timed-out command.
+pub(super) fn transport(player: &Desktop, command: super::Cmd) -> bool {
+    let Some(param) = app_command(command) else { return false };
+    if !player.track.can_prev || !player.track.can_next {
+        return false;
+    }
+    let Some(h) = player.target() else { return false };
+    let mut handled = 0;
+    let sent = unsafe { SendMessageTimeoutW(h, WM_APPCOMMAND, WPARAM(player.window as usize), param, SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 250, Some(&mut handled)) };
+    sent.0 != 0 && handled != 0
+}
+
 pub(super) fn scan(previous: &[Desktop]) -> Vec<Desktop> {
-    let Ok(mut audio) = crate::audio::music_outputs(|path| brand(path).is_some()) else { return previous.to_vec() };
+    let Ok(mut audio) = crate::audio::music_outputs(|path| brand(path).is_some()) else {
+        let mut players = previous.to_vec();
+        players.iter_mut().for_each(Desktop::check_controls);
+        return players;
+    };
     // Keep paused sources until the window or its process goes away.
     for x in previous {
         if !audio.iter().any(|(pid, _, _)| *pid == x.pid) && wins::exists(x.window) && util::process_path(x.pid).as_ref() == Some(&x.track.app) {
@@ -78,24 +138,40 @@ pub(super) fn scan(previous: &[Desktop]) -> Vec<Desktop> {
     }
     struct Scan<'a> {
         audio: &'a [(u32, String, bool)],
+        cloud_active: bool,
         found: Vec<Desktop>,
     }
     unsafe extern "system" fn visit(h: HWND, l: LPARAM) -> BOOL {
         let scan = unsafe { &mut *(l.0 as *mut Scan<'_>) };
         let pid = wins::pid(h);
-        if let Some((_, exe, _)) = scan.audio.iter().find(|(p, _, _)| *p == pid) {
-            if !scan.found.iter().any(|d| &d.track.app == exe) {
+        // Cloud Music can render in a helper while its main window is hidden in the tray.
+        let source = scan.audio.iter().find(|(p, _, _)| *p == pid).or_else(|| {
+            if !scan.cloud_active || !cloud_main(h) {
+                return None;
+            }
+            let path = util::process_path(pid)?;
+            scan.audio.iter().find(|(_, exe, on)| *on && cloud_music(exe) && exe.eq_ignore_ascii_case(&path))
+        });
+        if let Some((_, exe, _)) = source {
+            let existing = scan.found.iter().position(|d| &d.track.app == exe);
+            if existing.is_none() || cloud_music(exe) && cloud_main(h) {
                 let window = util::id(h);
                 if let Some((title, artist)) = brand(exe).and_then(|b| metadata(b, &wins::title(window))) {
                     let playing = scan.audio.iter().any(|(_, e, on)| e == exe && *on);
                     let track = track(exe, title, artist, playing);
-                    scan.found.push(Desktop { track, pid, window });
+                    let candidate = Desktop { track, pid, window };
+                    if let Some(i) = existing {
+                        scan.found[i] = candidate;
+                    } else {
+                        scan.found.push(candidate);
+                    }
                 }
             }
         }
         true.into()
     }
-    let mut scan = Scan { audio: &audio, found: Vec::new() };
+    let cloud_active = audio.iter().any(|(_, exe, on)| *on && cloud_music(exe));
+    let mut scan = Scan { audio: &audio, cloud_active, found: Vec::new() };
     unsafe {
         let _ = EnumWindows(Some(visit), LPARAM(&mut scan as *mut _ as isize));
     }
@@ -111,6 +187,7 @@ pub(super) fn scan(previous: &[Desktop]) -> Vec<Desktop> {
             }
         }
     }
+    scan.found.iter_mut().for_each(Desktop::check_controls);
     scan.found.sort_by(|a, b| a.track.app.cmp(&b.track.app));
     scan.found
 }
@@ -123,6 +200,38 @@ pub(super) fn matches(exe: &str, source: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_player_commands_have_an_appcommand() {
+        use super::super::Cmd;
+        assert_eq!(app_command(Cmd::Prev), Some(LPARAM(12 << 16)));
+        assert_eq!(app_command(Cmd::Next), Some(LPARAM(11 << 16)));
+        assert_eq!(app_command(Cmd::Toggle), Some(LPARAM(14 << 16)));
+        for other in [Cmd::Seek(0.0), Cmd::Other, Cmd::Changed, Cmd::Players, Cmd::Sessions, Cmd::Song] {
+            assert_eq!(app_command(other), None);
+        }
+    }
+
+    #[test]
+    fn only_the_matching_cloud_music_main_window_qualifies() {
+        let path = r"D:\Music\CloudMusic.exe";
+        let mut player = Desktop { track: track(path, "Song".into(), "Artist".into(), true), pid: 42, window: 0 };
+        assert!(player.accepts(42, r"d:\Music\cloudmusic.exe", true));
+        assert!(!player.accepts(43, path, true));
+        assert!(!player.accepts(42, path, false));
+        assert!(!player.accepts(42, r"C:\Other\cloudmusic.exe", true));
+        player.track.can_prev = true;
+        player.track.can_next = true;
+        // Null and broadcast handles must never reach a real window.
+        for window in [0, util::id(HWND_BROADCAST)] {
+            player.window = window;
+            player.check_controls();
+            assert!(!player.track.can_prev && !player.track.can_next && !player.track.can_seek);
+        }
+        let other = r"D:\Music\QQMusic.exe";
+        player.track = track(other, "Song".into(), "Artist".into(), true);
+        assert!(!player.accepts(42, other, true));
+    }
 
     #[test]
     fn desktop_activity_is_not_a_timeline() {

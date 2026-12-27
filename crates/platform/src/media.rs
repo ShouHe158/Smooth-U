@@ -411,6 +411,12 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
             }
             let target = last.as_ref().map(|t| &t.app);
             let transport = matches!(cmd, Cmd::Toggle | Cmd::Prev | Cmd::Next | Cmd::Seek(_));
+            if transport && last.as_ref().is_some_and(|t| t.desktop.is_some()) {
+                if let Some(player) = extras.iter().find(|d| Some(&d.track.app) == target) {
+                    let _ = desktop::transport(player, cmd);
+                    poll = poll.min(Instant::now() + Duration::from_millis(180));
+                }
+            }
             if matches!(cmd, Cmd::Sessions | Cmd::Other | Cmd::Players) || watch.is_none() && !all.is_empty() {
                 let chosen = picked.as_ref().and_then(|p| all.iter().find(|s| name(s) == *p).cloned()).or_else(|| manager.as_ref()?.GetCurrentSession().ok()).or_else(|| all.first().cloned());
                 let same = matches!((&watch, &chosen), (Some(w), Some(c)) if w.session == *c);

@@ -522,6 +522,7 @@ impl App {
             {
                 self.slide(&s, r, thick, x)
             }
+            Grab::Slide(s @ Slide::App(_), r, thick) if button == Button::Left => self.slide(&s, r, thick, x),
             Grab::Slide(Slide::Seek, r, thick) if button == Button::Left => {
                 self.slide(&Slide::Seek, r, thick, x);
                 self.slide_end(&Slide::Seek);
@@ -585,8 +586,12 @@ impl App {
                 self.dirty |= topic::SOUND;
             }
             Slide::App(exe) => {
+                if self.panel() == Some(&What::Widget(Island::Music)) && self.st.track.as_ref().and_then(|t| self.st.sound.player_session(&t.app, &self.st.wins)).is_none_or(|s| s.exe != *exe) {
+                    return;
+                }
                 for x in self.st.sound.sessions.iter_mut().filter(|x| x.exe == *exe) {
                     x.volume = v;
+                    x.muted = false;
                 }
                 let _ = self.to.audio.send(audio::Cmd::Session(exe.clone(), v));
                 self.dirty |= topic::SOUND;

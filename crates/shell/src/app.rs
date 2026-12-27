@@ -1011,6 +1011,13 @@ impl App {
                 self.dirty |= topic::PLAYERS;
             }
             Msg::Track(mut t) => {
+                // An old slider must never carry a drag across a player change.
+                if matches!(self.shown.panel.as_ref().map(|p| &p.what), Some(What::Widget(Island::Music)))
+                    && matches!(&self.grab, crate::input::Grab::Slide(Slide::App(_), ..))
+                    && st.track.as_ref().map(|v| &v.app) != t.as_ref().map(|v| &v.app)
+                {
+                    self.grab = crate::input::Grab::None;
+                }
                 // A player notification may arrive between pointer-down and pointer-up.
                 if matches!(self.grab, crate::input::Grab::Slide(Slide::Seek, ..)) {
                     match (&st.track, &mut t) {
@@ -1931,7 +1938,7 @@ impl App {
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
         self.st.mixer = false;
-        let watch = matches!(w, What::Quick(Quick::Sound));
+        let watch = matches!(w, What::Quick(Quick::Sound) | What::Widget(Island::Music));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
             What::Start => {
