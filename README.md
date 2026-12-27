@@ -1,86 +1,44 @@
-# Smooth U
+# Smooth U Arke
 
-**Windows 11 x64 上的悬浮任务栏与开始菜单**　·　[下载最新版](https://github.com/Walifun/Smooth-U/releases/latest)　·　[中文使用指南](docs/zh-CN.md)　·　[English](docs/en.md)　·　[更新日志](CHANGELOG.md)
+**Windows 11 x64 悬浮任务栏与开始菜单 · 定制版 0.6.9**
 
-![Smooth U 的悬浮栏，包含系统监控、时钟、输入法、媒体胶囊和窗口按钮](docs/images/u-bar.png)
+用 Arke 打开文件夹和定位文件，在任务栏上控制网易云音乐。播放时显示歌曲封面，暂停时保留曲目，停止后可以在同一位置预览最近复制的内容。
 
-Smooth U 由 [Walifun](https://github.com/Walifun) 在 [fursonek/smooth](https://github.com/fursonek/smooth) 的基础上独立维护。它保留原版的窗口切换、媒体控制、日历、便签和计时器，加入简体中文、可整理的开始菜单，以及隐藏任务栏后仍能看见的精简状态栏。
+[下载定制版源码 ZIP](https://github.com/ShouHe158/Smooth-U/archive/refs/heads/local/arke.zip) · [构建便携包和安装包](https://github.com/ShouHe158/Smooth-U/blob/local/arke/README.md#从源码构建) · [试用与恢复指南](https://github.com/ShouHe158/Smooth-U/blob/local/arke/docs/Arke.md)
 
-## 0.6.0 更新
+![定制版悬浮栏演示，时钟与应用列表之间显示当前曲目](https://raw.githubusercontent.com/ShouHe158/Smooth-U/refs/heads/local/arke/docs/images/arke-bar.png)
 
-同步 [Smooth v0.6.0](https://github.com/fursonek/smooth/releases/tag/v0.6.0)。新增 16 种界面语言、多语言日程和计时、最小化窗口预览、剪贴板批量清理和个人日程倒计时。设置可保持打开，Win 和 Alt+Tab 在全屏游戏中也会遵循你的快捷键设置。
+## 选择分支
 
-保留 Smooth U 的开始菜单收纳、输入法切换、精简栏、独立定位与高优先自启。圆形桌面按钮支持靠边放置。音乐胶囊继续使用当前播放器的音频，低音量时频谱更灵敏。[查看更新记录](CHANGELOG.md)
+| 分支 | 用途 | 主要内容 |
+| --- | --- | --- |
+| [`local/arke`](https://github.com/ShouHe158/Smooth-U/tree/local/arke) | 使用或构建 Arke 定制版 | Arke 集成、独立音乐组件、最近复制预览、试用脚本和安装向导 |
+| `smooth-u`（当前默认分支） | 查阅上游版本或比较改动 | 保留 Smooth U 0.6.0 的程序代码，见[上游中文指南](docs/zh-CN.md)和[更新记录](CHANGELOG.md) |
 
-## 0.5.2 桌面音乐识别
-
-播放网易云音乐后，胶囊可通过音频会话和窗口标题显示歌名与歌手。也支持 QQ 音乐、酷狗、酷我、Spotify 和 foobar2000 的常见标题格式。展开胶囊可切换来源。仅有标题信息时，点击「打开」回到播放器。详见[中文指南](docs/zh-CN.md)。
-
-## 0.5.1 新功能
-
-同步 [Smooth v0.5.0](https://github.com/fursonek/smooth/releases/tag/v0.5.0)。在快捷设置里固定托盘图标、分应用调音，在窗口预览里控制播放。悬浮栏新增多屏应用筛选、浮动面板、图标大小和中键关闭选项。[查看全部更新](CHANGELOG.md)
-
-![托盘图标固定界面](docs/images/tray-pins.png) ![应用音量混合器](docs/images/mixer.png)
-
-## 下载与运行
-
-1. 在 [Releases](https://github.com/Walifun/Smooth-U/releases/latest) 下载 **Smooth-U-x64.zip**，解压到打算长期使用的位置。需要单文件时也可以下载 **Smooth-U.exe**。
-2. 若正在运行原版或旧中文版，请先退出。双击解压目录中的 **Smooth U.exe**，按首次设置页面选择是否替代系统任务栏和接管快捷键。
-3. 再次启动同一个程序即可打开设置。界面语言可在 **Settings → General → Language → 简体中文** 中切换。
-
-退出时，右键时钟并选择「退出」。如果程序异常结束后 Windows 任务栏仍未恢复，请在程序所在文件夹打开 PowerShell，运行 `& '.\Smooth U.exe' --restore`。单文件下载的用户请把命令中的文件名换成 `Smooth-U.exe`。
-
-## 从原版到 Smooth U
-
-### 开始菜单
-
-| 固定区和栏目折叠 | 收纳文件夹 |
-| --- | --- |
-| ![最近使用已折叠](docs/images/u-start-folded.png) | ![展开后可移出应用或解散文件夹](docs/images/u-start-folder.png) |
-
-- **从应用栏展开**。菜单向屏幕中央弹性展开，窗口按钮保持可见。时钟面板从时钟栏展开。
-- **拖动整理**。拖到图标之间可以排序，拖到另一个图标中央可以创建文件夹。解散文件夹会保留里面的应用。
-- **按需折叠**。「已固定」「最近使用」「所有应用」分别记住展开状态。只展开固定区时，屏幕空间足够可直接显示 5 行 × 6 个栏位。
-- **回收站**。右键系统回收站即可选择「清空回收站」，由 Windows 显示删除确认。
-
-### 悬浮栏与输入法
-
-| 精简状态栏 | 输入法菜单 |
-| --- | --- |
-| ![精简栏显示时间、电量和输入法等信息](docs/images/u-compact.png) | ![选择 Windows 键盘布局](docs/images/u-menu-language.png) |
-
-| 功能 | 使用方法 |
-| --- | --- |
-| 调整位置 | 在「设置 → 悬浮栏」中拖动预览卡片排序，再为每个组件调整水平位置。 |
-| 精简状态栏 | 隐藏完整栏时，单独保留时间、日期、电量、输入法或网络与音量状态。可独立选择屏幕边缘、水平位置和边距。 |
-| 防误触与隐藏延迟 | 精简栏附近的同侧屏幕边缘不触发完整栏。鼠标离开后默认等待 400 毫秒，支持 0 至 3000 毫秒。 |
-| 切换输入法 | 点击时钟旁的语言标识选择键盘布局，支持的输入法还可切换中英文模式。 |
-| 阴影与对齐 | 在「设置 → 外观」中调整阴影的水平、垂直偏移和透明度。胶囊与其他常规栏高度一致，设置高亮贴合卡片边缘。 |
-| 中文输入 | 搜索「计时 10 分钟」，或在日历中输入「明天下午3点看牙」。 |
-
-### 登录时启动
-
-在 **设置 → 常规 → 随 Windows 启动** 中选择「关闭」「常规」或「高优先」。常规模式使用 Windows 启动项。高优先模式使用当前用户的登录计划任务，不额外设置等待时间，初始化完成后恢复正常进程优先级。实际启动时间取决于系统负载。
-
-![Smooth U 常规设置和登录启动选项](docs/images/u-settings-general.png)
-
-## 数据、更新与迁移
-
-- 设置和个人数据保存在 `%LOCALAPPDATA%\Smooth U`。升级旧中文版前，请先关闭旧版自启并退出程序，再参照[迁移步骤](docs/zh-CN.md#从旧版迁移)复制需要的设置。
-- 自动检查更新使用本仓库的 [Releases](https://github.com/Walifun/Smooth-U/releases)，可在「设置 → 关于」中关闭。安装更新前程序会核对文件大小、SHA-256 和版本。此版本未进行代码签名。
-- 剪贴板历史保存在本机。启用天气、日历订阅和 GitHub 动态等功能时，会向相应服务请求数据。请勿公开个人配置、剪贴板记录或包含私人信息的诊断文件。
-
-## 构建与许可
-
-使用 Windows 11、Rust 1.90 或更新版本和 Visual Studio C++ 构建工具。构建产物为 `target\release\smooth.exe`，发布时重命名为 `Smooth U.exe`。
+**顶部的源码 ZIP 需要编译后才能运行。** 使用 Git 时，请直接获取定制分支。默认分支的源码和上游发布包都不包含 Arke 适配。
 
 ```powershell
-cargo test --workspace --locked
-cargo build --release --locked -p smooth-shell
+git clone --branch local/arke --single-branch https://github.com/ShouHe158/Smooth-U.git Smooth-U-Arke
 ```
 
-[参与开发](CONTRIBUTING.md) · [界面与架构](docs/DESIGN.md) · [原项目说明](https://github.com/fursonek/smooth/tree/bb7839b2af36fa1b388bcac12f394ab8915d536e)
+## 第一次使用
 
-最初基于 Smooth 0.4.0 的 [bb7839b](https://github.com/fursonek/smooth/commit/bb7839b2af36fa1b388bcac12f394ab8915d536e)，现已同步 [Smooth 0.6.0](https://github.com/fursonek/smooth/tree/v0.6.0)，由 Walifun 独立维护。感谢原作者和所有贡献者。Smooth U 是非官方衍生项目，与原作者和 Microsoft 均无隶属关系。
+1. **先试用**。按[构建说明](https://github.com/ShouHe158/Smooth-U/blob/local/arke/README.md#从源码构建)生成便携包，解压后双击 `先试用.cmd`。试用模式保留 Windows 任务栏、托盘和 Argus 监控条。直接启动 `Smooth U Arke.exe` 会按默认设置隐藏系统任务栏。
+2. **检查 Arke**。单独安装 [Arke](https://github.com/Koimsurai/Arke) 后，在「设置 → 常规」检查「用 Arke 打开文件夹和定位文件」。直接打开文档时仍沿用系统文件关联。
+3. **查看后台程序**。普通模式下，点击网络、音量或电池图标，在「快捷设置 → 后台运行」查看托盘图标。要退出并恢复原生任务栏，可双击便携包内的 `退出并恢复任务栏.cmd`。
 
-项目整体沿用 [GNU GPL v3.0](LICENSE)。`motion`、`shapes`、`compose` 保留各自的 MIT 或 Apache-2.0 许可。天气数据来自 [Open-Meteo](https://open-meteo.com/)（CC BY 4.0）。Windows 是 Microsoft 的商标。截图使用程序内置演示数据。
+## 音乐与最近复制
+
+- 点击曲目可切歌、暂停、继续播放或单独调节播放器音量。网易云音乐最小化时也可操作，具体取决于客户端版本对辅助功能的支持。
+- 封面优先使用播放器提供的图片。缺图时只读查找网易云的本机缓存，切歌后 30 秒内会分次重试。联网获取封面默认关闭。
+- 使用「最近复制」需要在「设置 → 隐私」开启「记住我复制的内容」，并在「设置 → 悬浮栏 → 音乐」开启「空闲时显示最近复制」。共享屏幕前请留意预览内容。
+
+[查看组件演示和设置说明](https://github.com/ShouHe158/Smooth-U/blob/local/arke/README.md#音乐和最近复制共用一个位置)
+
+## 项目来源
+
+本仓库基于 [Walifun/Smooth-U](https://github.com/Walifun/Smooth-U)，源自 [fursonek/smooth](https://github.com/fursonek/smooth)。感谢原作者与各位贡献者。上图使用定制版内置演示数据。
+
+[上游 README](https://github.com/Walifun/Smooth-U/blob/5d1769d198c5dd83fd101d46ad4ba8527323095b/README.md) · [English guide](docs/en.md) · [架构设计](docs/DESIGN.md) · [参与开发](CONTRIBUTING.md)
+
+项目整体采用 [GPL-3.0-only](LICENSE)。`motion`、`shapes`、`compose` 保留 MIT 或 Apache-2.0 双许可。天气数据由 [Open-Meteo](https://open-meteo.com/) 提供，遵循 CC BY 4.0。Windows 是 Microsoft 的商标。
