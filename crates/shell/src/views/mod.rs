@@ -3,6 +3,7 @@ pub mod bar;
 pub mod clips;
 pub mod home;
 pub mod menu;
+pub mod music;
 pub mod quick;
 pub mod settings;
 pub mod start;
@@ -44,6 +45,7 @@ pub mod topic {
     pub const ARRANGE: u32 = 1 << 24;
     pub const UPDATE: u32 = 1 << 23;
     pub const PLAYERS: u32 = 1 << 24;
+    pub const LYRICS: u32 = 1 << 26;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -80,6 +82,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
         What::Compact | What::Island(I::Status) => LANGUAGE | CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
         What::Island(I::Tray) => TRAY | ICONS,
+        What::Island(I::Music) | What::Widget(I::Music) => MEDIA | ICONS | LYRICS | VIEW,
         What::Island(I::ShowDesktop) => 0,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,

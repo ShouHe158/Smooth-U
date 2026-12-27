@@ -47,8 +47,10 @@ fn track(exe: &str, title: String, artist: String, playing: bool) -> Track {
         artist,
         playing,
         cover: None,
+        rate: 1.0,
         position: 0.,
         duration: 0.,
+        timeline_valid: false,
         at: Instant::now(),
         can_next: false,
         can_prev: false,
@@ -121,6 +123,36 @@ pub(super) fn matches(exe: &str, source: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_activity_is_not_a_timeline() {
+        let local = track("cloudmusic.exe", "Song".into(), "Artist".into(), true);
+        assert_eq!(local.rate, 1.0);
+        assert!(!local.has_timeline());
+        assert_eq!(local.position_at(local.at + std::time::Duration::from_secs(5)), 0.0);
+    }
+
+    #[test]
+    fn native_clock_advances_at_rate_and_reports_resyncs() {
+        let mut t = track("Browser", "Song".into(), "Artist".into(), true);
+        t.position = 10.0;
+        t.duration = 60.0;
+        t.rate = 1.5;
+        let later = t.at + std::time::Duration::from_secs(4);
+        assert!(!t.has_timeline());
+        assert_eq!(t.position_at(later), 10.0);
+        t.timeline_valid = true;
+        assert!(t.has_timeline());
+        assert_eq!(t.position_at(later), 16.0);
+        assert_eq!(t.position_at(t.at + std::time::Duration::from_secs(100)), 60.0);
+        t.playing = false;
+        assert_eq!(t.position_at(later), 10.0);
+        assert_eq!(t, Track { position: 10.01, ..t.clone() });
+        assert_ne!(t, Track { position: 10.15, ..t.clone() });
+        assert_ne!(t, Track { rate: 1.0, ..t.clone() });
+        assert_ne!(t, Track { timeline_valid: false, ..t.clone() });
+    }
+
     #[test]
     fn source_selection() {
         use super::super::select;

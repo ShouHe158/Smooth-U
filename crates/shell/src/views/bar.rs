@@ -88,6 +88,10 @@ pub fn draw(ui: &mut Ui, i: Island) {
 fn detail(st: &State, i: Island) -> String {
     let s = &st.stats;
     match i {
+        Island::Music => st.track.as_ref().map_or_else(String::new, |t| {
+            let status = if t.playing { tr("Now playing") } else { tr("Paused") };
+            [status, t.title.trim(), t.artist.trim()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
+        }),
         Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(s.mem_used as f32 / s.mem_total as f32), bytes(s.mem_used)),
         Island::Cpu => percent(s.cpu),
         Island::Disk => s.disks.first().map_or(String::new(), |d| match st.cfg.bar.disk {
@@ -130,6 +134,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
+        Island::Music => w("Music"),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
         Island::Disk => w("Disks"),
@@ -274,6 +279,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, mini: bool) {
     let day = Date::of(st.now);
     match i {
         Island::Pill => return pill(f, st),
+        Island::Music => return music(f, st, ctx),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
@@ -608,6 +614,60 @@ pub fn music_color(st: &State) -> Color {
     st.cover.as_ref().and_then(|c| c.2).filter(|_| st.cfg.look.album_colour).unwrap_or(st.pal.accent)
 }
 
+/// The width stays put through track changes, lyric cues, pauses and seeks.
+fn music_width(screen: f32) -> f32 {
+    (screen * 0.14).round().clamp(150.0, 218.0)
+}
+
+fn music(f: &mut Flow, st: &State, ctx: Ctx) {
+    let c = f.c;
+    let Some(t) = &st.track else {
+        f.gap(13.0);
+        f.icon(g::HEADPHONES, 16.0, c.accent);
+        f.gap(7.0);
+        f.text(tr("Music"), 13.0, 600, c.text);
+        f.gap(15.0);
+        return;
+    };
+    f.add(music_width(ctx.w), |ui, mut r| {
+        let tint = music_color(st);
+        r.cut_left(6.0);
+        let cover = r.cut_left(30.0).center(30.0, 30.0);
+        if let Some((_, art, _)) = &st.cover {
+            ui.p.image(art, cover, 10.0, 1.0);
+        } else {
+            ui.p.fill(cover, 10.0, tint.alpha(0.14));
+            if let Some(icon) = (!t.app.is_empty()).then(|| st.icon(&t.app)).flatten() {
+                ui.p.image_fit(&icon, cover.center(20.0, 20.0), 1.0);
+            } else {
+                ui.p.icon(g::HEADPHONES, cover, 15.0, tint);
+            }
+        }
+        r.cut_left(9.0);
+        r.cut_right(11.0);
+        let signal = r.cut_right(20.0).center(20.0, 18.0);
+        if t.playing {
+            ui.out.wave = Some((signal, tint));
+        } else {
+            ui.p.icon(g::PAUSE, signal, 12.0, c.dim);
+        }
+        r.cut_right(7.0);
+
+        let title = if t.title.trim().is_empty() { tr("Music") } else { t.title.trim() };
+        let artist = if t.artist.trim().is_empty() { t.desktop.unwrap_or_else(|| tr("Unknown artist")) } else { t.artist.trim() };
+        let lyric = if st.cfg.bar.show_lyrics { st.music.current(t) } else { None };
+        let (main, sub) = lyric.map_or((title, artist), |line| (line, title));
+        let top = rect(r.x, r.cy() - 17.0, r.w, 18.0);
+        let style = Ui::style(13.0, 600, c.text, Align::Left);
+        if st.cfg.look.marquee && st.look.animations && ui.p.measure(main, style.size, style.weight) > top.w {
+            ui.out.marquee = Some((top, main.to_owned(), style));
+        } else {
+            ui.p.text(main, top, style);
+        }
+        ui.text(sub, rect(r.x, r.cy(), r.w, 16.0), 11.5, 400, c.dim);
+    });
+}
+
 /// Where the picture of a screenshot sits in the pill.
 pub fn shot_place(st: &State) -> Option<Rect> {
     let p = st.stash.get(st.shot?.id)?.picture?;
@@ -834,6 +894,17 @@ pub fn code(ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn music_opens_its_own_panel_and_fits_small_screens() {
+        use super::*;
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let st = State::new(Default::default(), look);
+        assert!(matches!(whole(&st, Island::Music), Some((_, Act::Toggle(What::Widget(Island::Music))))));
+        assert_eq!(music_width(900.0), 150.0);
+        assert_eq!(music_width(1280.0), 179.0);
+        assert_eq!(music_width(2560.0), 218.0);
+    }
+
     #[test]
     fn show_desktop_is_a_button_without_a_panel() {
         use super::*;

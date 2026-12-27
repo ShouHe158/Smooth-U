@@ -141,7 +141,7 @@ fn player_target(st: &State, source: &str) -> Option<Act> {
     Some(Act::Launch(st.apps[idx].id.clone()))
 }
 
-fn media(ui: &mut Ui, r: Rect) {
+pub(super) fn media(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
     let tint = music_color(st);
@@ -185,7 +185,7 @@ fn media(ui: &mut Ui, r: Rect) {
         return;
     }
     let now = t.now();
-    if t.duration > 0.0 {
+    if t.has_timeline() {
         let line = rect(a.x, a.y + 3.0, a.w, 14.0);
         let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
         let v = (now / t.duration) as f32;

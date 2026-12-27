@@ -522,6 +522,10 @@ impl App {
             {
                 self.slide(&s, r, thick, x)
             }
+            Grab::Slide(s @ (Slide::Seek | Slide::LyricTime(_)), r, thick) if button == Button::Left => {
+                self.slide(&s, r, thick, x);
+                self.slide_end(&s);
+            }
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _) => self.drop_app(n, &id),
             Grab::Island(..) => {
@@ -594,8 +598,9 @@ impl App {
                 let _ = self.to.light.send(smooth_platform::power::Cmd::Set(*m, v));
                 self.dirty |= topic::SOUND;
             }
+            Slide::LyricTime(id) => self.align_lyrics(*id, (f64::from(v) * self.st.music.end_ms() as f64).round() as u64),
             Slide::Seek => {
-                if let Some(t) = &mut self.st.track {
+                if let Some(t) = self.st.track.as_mut().filter(|t| t.has_timeline() && t.can_seek) {
                     (t.position, t.at) = (t.duration * v as f64, Instant::now());
                     self.dirty |= topic::MEDIA;
                 }
@@ -622,7 +627,7 @@ impl App {
     }
     fn slide_end(&mut self, s: &Slide) {
         // A song is moved once, when the finger lifts.
-        if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
+        if let (Slide::Seek, Some(t)) = (s, self.st.track.as_ref().filter(|t| t.has_timeline() && t.can_seek)) {
             let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));
         }
     }

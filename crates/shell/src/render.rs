@@ -88,7 +88,30 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
-        "desktop-music" => {
+        "music-idle" => {
+            st.track = None;
+            What::Widget(Island::Music)
+        }
+        "music-lyrics" | "music-lyrics-bar" | "music-manual" | "music-aligned" => {
+            st.music.lyrics = smooth_core::lyrics::Lyrics::parse(include_str!("../tests/fixtures/计时样例.lrc"));
+            if name == "music-lyrics-bar" {
+                What::Island(Island::Music)
+            } else {
+                if matches!(name, "music-manual" | "music-aligned") {
+                    let t = st.track.as_mut()?;
+                    t.desktop = Some("网易云音乐");
+                    t.duration = 0.;
+                    t.timeline_valid = false;
+                    t.sources = 1;
+                    if name == "music-aligned" {
+                        st.music.align(t, st.music.generation, 83000);
+                        st.cfg.bar.lyric_files.insert(crate::music::key(t), "计时样例.lrc".into());
+                    }
+                }
+                What::Widget(Island::Music)
+            }
+        }
+        "desktop-music" | "music-local" => {
             let t = st.track.as_mut()?;
             t.app = std::env::var("SMOOTH_RENDER_PLAYER").unwrap_or_else(|_| "cloudmusic.exe".into());
             t.desktop = Some("网易云音乐");
@@ -99,7 +122,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             t.can_seek = false;
             t.can_next = false;
             t.can_prev = false;
-            What::Home
+            if name == "music-local" {
+                What::Widget(Island::Music)
+            } else {
+                What::Home
+            }
         }
         "home" => What::Home,
         "month" => {
@@ -516,7 +543,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
     cfg.general.language = smooth_core::i18n::language_code().into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
+    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Music, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
@@ -615,6 +642,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         cover: Some(cover),
         playing: true,
         position: 83.0,
+        rate: 1.0,
+        timeline_valid: true,
         duration: 214.0,
         at: Instant::now(),
         can_next: true,

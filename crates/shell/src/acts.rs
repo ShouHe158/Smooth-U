@@ -165,10 +165,14 @@ impl App {
                 self.after(Tick::Windows, 200);
             }
 
+            Act::LinkLyrics => self.choose_lyrics(),
+            Act::UnlinkLyrics => self.unlink_lyrics(),
+            Act::AlignLyrics(id, ms) => self.align_lyrics(id, ms),
             Act::Media(c) => {
                 if c == media::Cmd::Toggle {
                     // Do not wait for the player to answer.
                     if let Some(t) = &mut self.st.track {
+                        self.st.music.rebase(t);
                         (t.position, t.at, t.playing) = (t.now(), Instant::now(), !t.playing);
                         self.dirty |= topic::MEDIA;
                     }

@@ -152,6 +152,7 @@ mod tests {
             for width in [800., 1706.67, 2560.] {
                 let (mut ctx, mut st) = screen(width, 1024.);
                 st.cfg.bar.edge = edge;
+                st.cfg.bar.show_music = false;
                 st.cfg.bar.order = vec![Memory, Cpu, Network, Tray, Status, Pill, Apps, ShowDesktop];
                 st.cfg.repair();
                 for grown in [None, Some((Status, (384., 500.)))] {

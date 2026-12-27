@@ -94,6 +94,7 @@ impl Engine {
 pub enum Island {
     Status,
     Pill,
+    Music,
     Apps,
     Memory,
     Cpu,
@@ -112,6 +113,7 @@ impl Island {
     pub const ALL: &'static [Island] = &[
         Island::Status,
         Island::Pill,
+        Island::Music,
         Island::Apps,
         Island::Memory,
         Island::Cpu,
@@ -191,6 +193,11 @@ pub struct Bar {
     pub input_language: bool,
     /// Older configurations always contained a pill in the order. Only show it by explicit choice.
     pub show_pill: bool,
+    pub show_music: bool,
+    pub show_lyrics: bool,
+    /// Explicit local LRC associations. Never includes the text of a cue.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub lyric_files: BTreeMap<String, String>,
     /// Percentage of the row's unused space to put before each island.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub positions: BTreeMap<Island, u8>,
@@ -431,8 +438,11 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Apps, ShowDesktop],
+            order: vec![Disk, Memory, Cpu, Status, Music, Apps, ShowDesktop],
             show_pill: false,
+            show_music: true,
+            show_lyrics: true,
+            lyric_files: BTreeMap::new(),
             input_language: true,
             shadow: BarShadow::default(),
             positions: BTreeMap::new(),
@@ -545,15 +555,17 @@ impl Config {
             self.general.language = crate::i18n::AUTO.into();
         }
         let mut seen = std::collections::HashSet::new();
-        self.bar.order.retain(|i| (self.bar.show_pill || *i != Island::Pill) && seen.insert(*i));
+        self.bar.order.retain(|i| (self.bar.show_pill || *i != Island::Pill) && (self.bar.show_music || *i != Island::Music) && seen.insert(*i));
         for (must, at) in [(Island::Status, 0), (Island::Apps, usize::MAX)] {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
-        if self.bar.show_pill && !self.bar.order.contains(&Island::Pill) {
-            let at = self.bar.order.iter().position(|i| *i == Island::Apps).unwrap_or(self.bar.order.len() / 2);
-            self.bar.order.insert(at, Island::Pill);
+        for (island, enabled) in [(Island::Pill, self.bar.show_pill), (Island::Music, self.bar.show_music)] {
+            if enabled && !self.bar.order.contains(&island) {
+                let at = self.bar.order.iter().position(|i| *i == Island::Apps).unwrap_or(self.bar.order.len() / 2);
+                self.bar.order.insert(at, island);
+            }
         }
         self.bar.repair_positions();
         self.bar.hide_delay_ms = self.bar.hide_delay_ms.min(3000);
@@ -643,7 +655,7 @@ mod tests {
     #[test]
     fn position_roundtrip_and_reorder() {
         use Island::*;
-        let mut c = Config::parse("[bar]\nshow_pill = true\norder = ['status','pill','apps']");
+        let mut c = Config::parse("[bar]\nshow_pill = true\nshow_music = false\norder = ['status','pill','apps']");
         assert!(c.bar.input_language);
         c.bar.input_language = false;
         c.bar.position_island(Status, 0);
@@ -746,7 +758,7 @@ mod tests {
         use Island::*;
         assert!(!Config::default().bar.order.contains(&Pill));
         let mut c = Config::parse("[bar]\norder = ['memory','cpu','network','tray','status','pill','apps','desktop']\ntray_pins = ['utility']");
-        let hidden = vec![Memory, Cpu, Network, Tray, Status, Apps, ShowDesktop];
+        let hidden = vec![Memory, Cpu, Network, Tray, Status, Music, Apps, ShowDesktop];
         assert_eq!(c.bar.order, hidden);
         assert_eq!(c.bar.tray_pins, ["utility"]);
         for show in [true, false, true, false] {
@@ -757,6 +769,22 @@ mod tests {
             assert_eq!(saved.bar.order.iter().filter(|&&i| i == Pill).count(), usize::from(show));
             assert_eq!(saved.bar.order.into_iter().filter(|i| *i != Pill).collect::<Vec<_>>(), hidden);
         }
+    }
+    #[test]
+    fn music_is_independent_and_can_be_hidden_or_moved() {
+        use Island::*;
+        let mut c = Config::parse("[bar]\norder = ['status','apps']");
+        assert_eq!(c.bar.order, [Status, Music, Apps]);
+        c.bar.show_music = false;
+        c.bar.lyric_files.insert("1:A:曲目".into(), r"D:\音乐\本地歌词.lrc".into());
+        c.repair();
+        let mut c = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!(c.bar.order, [Status, Apps]);
+        assert_eq!(c.bar.lyric_files["1:A:曲目"], r"D:\音乐\本地歌词.lrc");
+        c.bar.show_music = true;
+        c.bar.order = vec![Music, Status, Apps, Music];
+        c.repair();
+        assert_eq!(c.bar.order, [Music, Status, Apps]);
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {
