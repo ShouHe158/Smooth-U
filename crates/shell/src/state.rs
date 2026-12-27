@@ -135,7 +135,6 @@ pub enum Slide {
     Brightness(isize),
     App(String),
     Seek,
-    LyricTime(u64),
     Tint,
     IconSize,
 }
@@ -195,9 +194,6 @@ pub enum Act {
     ShowDesktop,
     CloseWindow(isize),
     Media(os::media::Cmd),
-    LinkLyrics,
-    UnlinkLyrics,
-    AlignLyrics(u64, u64),
     Timer(i64),
     Focus,
     TimerPause,
@@ -401,7 +397,6 @@ pub struct State {
     pub wanted: RefCell<HashSet<String>>,
 
     pub track: Option<os::media::Track>,
-    pub music: crate::music::Music,
     pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     pub levels: [f32; os::audio::BANDS],
@@ -499,7 +494,6 @@ impl State {
             icons: Default::default(),
             wanted: Default::default(),
             track: None,
-            music: Default::default(),
             players: vec![],
             cover: None,
             levels: Default::default(),

@@ -92,25 +92,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.track = None;
             What::Widget(Island::Music)
         }
-        "music-lyrics" | "music-lyrics-bar" | "music-manual" | "music-aligned" => {
-            st.music.lyrics = smooth_core::lyrics::Lyrics::parse(include_str!("../tests/fixtures/计时样例.lrc"));
-            if name == "music-lyrics-bar" {
-                What::Island(Island::Music)
-            } else {
-                if matches!(name, "music-manual" | "music-aligned") {
-                    let t = st.track.as_mut()?;
-                    t.desktop = Some("网易云音乐");
-                    t.duration = 0.;
-                    t.timeline_valid = false;
-                    t.sources = 1;
-                    if name == "music-aligned" {
-                        st.music.align(t, st.music.generation, 83000);
-                        st.cfg.bar.lyric_files.insert(crate::music::key(t), "计时样例.lrc".into());
-                    }
-                }
-                What::Widget(Island::Music)
-            }
-        }
         "desktop-music" | "music-local" => {
             let t = st.track.as_mut()?;
             t.app = std::env::var("SMOOTH_RENDER_PLAYER").unwrap_or_else(|_| "cloudmusic.exe".into());
@@ -119,6 +100,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             t.cover = None;
             st.cover = None;
             t.duration = 0.;
+            t.timeline_valid = false;
+            t.sources = 1;
             t.can_seek = false;
             t.can_next = false;
             t.can_prev = false;

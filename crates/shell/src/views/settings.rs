@@ -366,14 +366,6 @@ fn rows(l: &mut List, p: Page) {
             };
             l.toggle(label, note, cfg.bar.show_pill, |c| c.bar.show_pill ^= true);
             l.toggle(tr("Music"), "", cfg.bar.show_music, |c| c.bar.show_music ^= true);
-            if cfg.bar.show_music {
-                let (label, note) = match smooth_core::i18n::language_code() {
-                    "zh-cn" => ("滚动显示歌词", "点击音乐组件关联本地 LRC 文件，未匹配时显示歌名和歌手。"),
-                    "zh-tw" => ("捲動顯示歌詞", "點選音樂元件關聯本機 LRC 檔案，未匹配時顯示歌名和歌手。"),
-                    _ => ("Scrolling lyrics", "Click Music to link a local LRC file. Without lyrics, the title and artist are shown."),
-                };
-                l.toggle(label, note, cfg.bar.show_lyrics, |c| c.bar.show_lyrics ^= true);
-            }
             l.toggle(tr("Show input language"), tr("Click the language beside the clock to switch keyboards"), cfg.bar.input_language, |c| c.bar.input_language ^= true);
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));

@@ -25,7 +25,6 @@ pub enum Msg {
     Language(os::language::Event),
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
-    Lyrics(crate::music::Loaded),
     Artwork(os::media::artwork::Response),
     Players(Vec<os::media::Player>),
     Levels((u32, [f32; os::audio::BANDS])),

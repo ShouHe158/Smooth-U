@@ -522,9 +522,9 @@ impl App {
             {
                 self.slide(&s, r, thick, x)
             }
-            Grab::Slide(s @ (Slide::Seek | Slide::LyricTime(_)), r, thick) if button == Button::Left => {
-                self.slide(&s, r, thick, x);
-                self.slide_end(&s);
+            Grab::Slide(Slide::Seek, r, thick) if button == Button::Left => {
+                self.slide(&Slide::Seek, r, thick, x);
+                self.slide_end(&Slide::Seek);
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _) => self.drop_app(n, &id),
@@ -598,7 +598,6 @@ impl App {
                 let _ = self.to.light.send(smooth_platform::power::Cmd::Set(*m, v));
                 self.dirty |= topic::SOUND;
             }
-            Slide::LyricTime(id) => self.align_lyrics(*id, (f64::from(v) * self.st.music.end_ms() as f64).round() as u64),
             Slide::Seek => {
                 if let Some(t) = self.st.track.as_mut().filter(|t| t.has_timeline() && t.can_seek) {
                     (t.position, t.at) = (t.duration * v as f64, Instant::now());

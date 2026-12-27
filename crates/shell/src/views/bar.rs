@@ -614,7 +614,7 @@ pub fn music_color(st: &State) -> Color {
     st.cover.as_ref().and_then(|c| c.2).filter(|_| st.cfg.look.album_colour).unwrap_or(st.pal.accent)
 }
 
-/// The width stays put through track changes, lyric cues, pauses and seeks.
+/// Keep the width stable across track changes and pauses.
 fn music_width(screen: f32) -> f32 {
     (screen * 0.14).round().clamp(150.0, 218.0)
 }
@@ -654,17 +654,21 @@ fn music(f: &mut Flow, st: &State, ctx: Ctx) {
         r.cut_right(7.0);
 
         let title = if t.title.trim().is_empty() { tr("Music") } else { t.title.trim() };
-        let artist = if t.artist.trim().is_empty() { t.desktop.unwrap_or_else(|| tr("Unknown artist")) } else { t.artist.trim() };
-        let lyric = if st.cfg.bar.show_lyrics { st.music.current(t) } else { None };
-        let (main, sub) = lyric.map_or((title, artist), |line| (line, title));
+        let artist = if !t.artist.trim().is_empty() {
+            t.artist.trim()
+        } else if let Some(player) = t.desktop {
+            player
+        } else {
+            st.app(&t.app).map(|a| a.name.trim()).filter(|name| !name.is_empty()).unwrap_or_else(|| tr("Unknown artist"))
+        };
         let top = rect(r.x, r.cy() - 17.0, r.w, 18.0);
         let style = Ui::style(13.0, 600, c.text, Align::Left);
-        if st.cfg.look.marquee && st.look.animations && ui.p.measure(main, style.size, style.weight) > top.w {
-            ui.out.marquee = Some((top, main.to_owned(), style));
+        if st.cfg.look.marquee && st.look.animations && ui.p.measure(title, style.size, style.weight) > top.w {
+            ui.out.marquee = Some((top, title.to_owned(), style));
         } else {
-            ui.p.text(main, top, style);
+            ui.p.text(title, top, style);
         }
-        ui.text(sub, rect(r.x, r.cy(), r.w, 16.0), 11.5, 400, c.dim);
+        ui.text(artist, rect(r.x, r.cy(), r.w, 16.0), 11.5, 400, c.dim);
     });
 }
 

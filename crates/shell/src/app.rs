@@ -40,7 +40,6 @@ pub enum Tick {
     Arrange,
     Minute,
     Second,
-    Music,
     Stats,
     /// Something the pill shows has run out.
     Pill,
@@ -563,18 +562,12 @@ impl App {
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Home | What::Clock));
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
-        let panel = widget == Some(Island::Music);
-        let next = self.st.track.as_ref().filter(|_| (panel || bar) && self.st.cfg.bar.show_music).and_then(|t| self.st.music.next_tick(t, panel, self.st.look.animations && !self.motion.reduced));
-        if let Some(ms) = next {
-            self.after(Tick::Music, ms);
-        } else {
-            self.cancel(Tick::Music);
-        }
+        let progress = widget == Some(Island::Music) && self.st.track.as_ref().is_some_and(media::Track::has_timeline);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
-        } else if home && playing {
+        } else if (home || progress) && playing {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
@@ -599,7 +592,6 @@ impl App {
     fn tick(&mut self, t: Tick) {
         match t {
             Tick::Arrange => self.preview_frame(),
-            Tick::Music => self.dirty |= topic::LYRICS,
             Tick::Minute => {
                 self.st.now = util::local_now();
                 self.dirty |= topic::CLOCK | topic::AGENDA;
@@ -1019,11 +1011,10 @@ impl App {
                 self.dirty |= topic::PLAYERS;
             }
             Msg::Track(mut t) => {
-                let changed = st.music.observe(st.track.as_ref(), t.as_ref());
                 // A player notification may arrive between pointer-down and pointer-up.
                 if matches!(self.grab, crate::input::Grab::Slide(Slide::Seek, ..)) {
                     match (&st.track, &mut t) {
-                        (Some(old), Some(new)) if !changed && new.has_timeline() && new.can_seek => {
+                        (Some(old), Some(new)) if old.app == new.app && old.title == new.title && old.artist == new.artist && new.has_timeline() && new.can_seek => {
                             new.position = old.position.min(new.duration);
                             new.at = old.at;
                         }
@@ -1032,11 +1023,7 @@ impl App {
                 }
                 st.track = t;
                 self.update_art();
-                if changed {
-                    self.reload_lyrics();
-                }
             }
-            Msg::Lyrics(loaded) => self.lyrics_loaded(loaded),
             Msg::Artwork((key, p)) => {
                 if self.art.as_ref() == Some(&key) {
                     self.set_cover(p);
@@ -2378,9 +2365,6 @@ impl App {
         self.after(Tick::Save, 400);
         if was.home.online_covers != now.home.online_covers {
             self.update_art();
-        }
-        if was.bar.show_music != now.bar.show_music || was.bar.show_lyrics != now.bar.show_lyrics {
-            self.reload_lyrics();
         }
         if was.look != now.look || was.general.language != now.general.language {
             if was.look.font != now.look.font {

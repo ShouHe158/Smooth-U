@@ -10,7 +10,6 @@ mod input;
 mod install;
 mod jobs;
 mod layout;
-mod music;
 mod overlay;
 mod pick;
 mod pins;

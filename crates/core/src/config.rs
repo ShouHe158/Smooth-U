@@ -194,10 +194,6 @@ pub struct Bar {
     /// Older configurations always contained a pill in the order. Only show it by explicit choice.
     pub show_pill: bool,
     pub show_music: bool,
-    pub show_lyrics: bool,
-    /// Explicit local LRC associations. Never includes the text of a cue.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub lyric_files: BTreeMap<String, String>,
     /// Percentage of the row's unused space to put before each island.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub positions: BTreeMap<Island, u8>,
@@ -441,8 +437,6 @@ impl Default for Bar {
             order: vec![Disk, Memory, Cpu, Status, Music, Apps, ShowDesktop],
             show_pill: false,
             show_music: true,
-            show_lyrics: true,
-            lyric_files: BTreeMap::new(),
             input_language: true,
             shadow: BarShadow::default(),
             positions: BTreeMap::new(),
@@ -776,11 +770,9 @@ mod tests {
         let mut c = Config::parse("[bar]\norder = ['status','apps']");
         assert_eq!(c.bar.order, [Status, Music, Apps]);
         c.bar.show_music = false;
-        c.bar.lyric_files.insert("1:A:曲目".into(), r"D:\音乐\本地歌词.lrc".into());
         c.repair();
         let mut c = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert_eq!(c.bar.order, [Status, Apps]);
-        assert_eq!(c.bar.lyric_files["1:A:曲目"], r"D:\音乐\本地歌词.lrc");
         c.bar.show_music = true;
         c.bar.order = vec![Music, Status, Apps, Music];
         c.repair();
