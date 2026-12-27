@@ -20,6 +20,8 @@ pub struct Track {
     pub app: String,
     /// Window metadata only: this source has no Windows transport controls.
     pub desktop: Option<&'static str>,
+    /// Identity of a verified desktop control endpoint, independent of SMTC.
+    pub desktop_target: Option<DesktopTarget>,
     pub title: String,
     pub artist: String,
     pub cover: Option<Arc<Pixels>>,
@@ -66,6 +68,7 @@ impl PartialEq for Track {
         };
         same_cover
             && self.desktop == o.desktop
+            && self.desktop_target == o.desktop_target
             && self.rate == o.rate
             && self.timeline_valid == o.timeline_valid
             && (&self.app, &self.title, &self.artist, self.playing, self.duration, self.can_next, self.can_prev, self.can_seek, self.sources)
@@ -90,6 +93,13 @@ pub enum Cmd {
     Other,
     Players,
     Preview(u64, Button),
+    Desktop(DesktopTarget, Button),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DesktopTarget {
+    pub window: isize,
+    pub pid: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -301,6 +311,7 @@ fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usiz
     Ok(Some(Track {
         app: s.SourceAppUserModelId()?.to_string(),
         desktop: None,
+        desktop_target: None,
         title: song.0.clone(),
         artist: song.1.clone(),
         cover: song.2.clone(),
@@ -411,9 +422,9 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
             }
             let target = last.as_ref().map(|t| &t.app);
             let transport = matches!(cmd, Cmd::Toggle | Cmd::Prev | Cmd::Next | Cmd::Seek(_));
-            if transport && last.as_ref().is_some_and(|t| t.desktop.is_some()) {
-                if let Some(player) = extras.iter().find(|d| Some(&d.track.app) == target) {
-                    let _ = desktop::transport(player, cmd);
+            if let Cmd::Desktop(key, button) = cmd {
+                if let Some(player) = extras.iter().find(|d| Some(&d.track.app) == target && d.track.desktop_target == Some(key) && last.as_ref().and_then(|t| t.desktop_target) == Some(key)) {
+                    desktop::transport(player, button);
                     poll = poll.min(Instant::now() + Duration::from_millis(180));
                 }
             }

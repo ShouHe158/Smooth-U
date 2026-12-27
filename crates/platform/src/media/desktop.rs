@@ -1,11 +1,16 @@
 //! Desktop players without Windows media metadata. Only inspect titles of
 //! known player processes with their own audio session, including tray windows.
-use super::Track;
+use super::{Button, DesktopTarget, Track};
 use crate::{util, wins};
-use std::time::Instant;
-use windows::core::BOOL;
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetAncestor, GetClassNameW, SendMessageTimeoutW, GA_ROOT, HWND_BROADCAST, SMTO_ABORTIFHUNG, SMTO_BLOCK, SMTO_ERRORONEXIT, WM_APPCOMMAND};
+use std::os::windows::process::CommandExt;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+use windows::core::{BOOL, PWSTR};
+use windows::Win32::Foundation::{HWND, LPARAM};
+use windows::Win32::Security::Cryptography::{CryptBinaryToStringW, CRYPT_STRING, CRYPT_STRING_BASE64, CRYPT_STRING_NOCRLF};
+use windows::Win32::System::Registry::HKEY_CLASSES_ROOT;
+use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows::Win32::UI::WindowsAndMessaging::*;
 
 fn brand(exe: &str) -> Option<&'static str> {
     match exe.rsplit(['\\', '/']).next()?.to_ascii_lowercase().as_str() {
@@ -43,6 +48,7 @@ fn track(exe: &str, title: String, artist: String, playing: bool) -> Track {
     Track {
         app: exe.to_owned(),
         desktop: brand(exe),
+        desktop_target: None,
         title,
         artist,
         playing,
@@ -92,33 +98,71 @@ impl Desktop {
     }
 
     fn check_controls(&mut self) {
-        let available = self.target().is_some();
+        let available = self.target().is_some() && registered(&self.track.app);
+        self.track.desktop_target = available.then_some(DesktopTarget { pid: self.pid, window: self.window });
         self.track.can_prev = available;
         self.track.can_next = available;
     }
 }
 
-fn app_command(command: super::Cmd) -> Option<LPARAM> {
-    // WM_APPCOMMAND puts the command ID in the high word and key modifiers in the low word.
-    let id = match command {
-        super::Cmd::Prev => 12,   // APPCOMMAND_MEDIA_PREVIOUSTRACK
-        super::Cmd::Next => 11,   // APPCOMMAND_MEDIA_NEXTTRACK
-        super::Cmd::Toggle => 14, // APPCOMMAND_MEDIA_PLAY_PAUSE
-        _ => return None,
-    };
-    Some(LPARAM(id << 16))
+fn handler_matches(exe: &str, handler: &str) -> bool {
+    // Some versions leave no space between the closing quote and --webcmd.
+    let Some((path, args)) = handler.trim().strip_prefix('"').and_then(|s| s.split_once('"')) else { return false };
+    cloud_music(path) && path.eq_ignore_ascii_case(exe) && args.trim().eq_ignore_ascii_case(r#"--webcmd="%1""#)
 }
 
-/// Recheck the exact window recorded by scan. Never substitute a new window or retry a timed-out command.
-pub(super) fn transport(player: &Desktop, command: super::Cmd) -> bool {
-    let Some(param) = app_command(command) else { return false };
-    if !player.track.can_prev || !player.track.can_next {
+fn registered(exe: &str) -> bool {
+    util::reg_text(HKEY_CLASSES_ROOT, r"orpheus\shell\open\command", "").is_some_and(|handler| handler_matches(exe, &handler))
+}
+
+/// The Orpheus protocol carries a UTF-8 JSON object as standard padded Base64.
+fn web_command(button: Button) -> Option<String> {
+    let name = match button {
+        Button::Previous => "previous",
+        Button::Next => "next",
+        Button::Play => "resume",
+        Button::Pause => "pause",
+    };
+    let json = format!(r#"{{"cmd":"{name}"}}"#);
+    let mut buf = [0u16; 64];
+    let mut n = buf.len() as u32;
+    let flags = CRYPT_STRING(CRYPT_STRING_BASE64.0 | CRYPT_STRING_NOCRLF);
+    unsafe { CryptBinaryToStringW(json.as_bytes(), flags, Some(PWSTR(buf.as_mut_ptr())), &mut n) }.ok().ok()?;
+    Some(format!("--webcmd=orpheus://{}", util::text(&buf)))
+}
+
+/// Never send a global media key. Invoke only the running, registered client,
+/// with one fixed argument, and do not execute any registry command string.
+pub(super) fn transport(player: &Desktop, button: Button) -> bool {
+    let Some(arg) = web_command(button) else { return false };
+    if !registered(&player.track.app) {
         return false;
     }
     let Some(h) = player.target() else { return false };
-    let mut handled = 0;
-    let sent = unsafe { SendMessageTimeoutW(h, WM_APPCOMMAND, WPARAM(player.window as usize), param, SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 250, Some(&mut handled)) };
-    sent.0 != 0 && handled != 0
+    let visible = unsafe { IsWindowVisible(h) }.as_bool();
+    let minimized = unsafe { IsIconic(h) }.as_bool();
+    let mut command = Command::new(&player.track.app);
+    command.arg(arg).creation_flags(CREATE_NO_WINDOW.0).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let Ok(mut child) = command.spawn() else { return false };
+    // The existing client may raise its main window when it receives a URL.
+    // Restore just that window's prior tray/minimized state, on the media worker.
+    let deadline = Instant::now() + Duration::from_millis(400);
+    loop {
+        let exited = child.try_wait().ok().flatten();
+        if (!visible || minimized) && unsafe { IsWindowVisible(h).as_bool() && (!visible || !IsIconic(h).as_bool()) } {
+            if player.target() == Some(h) {
+                let _ = unsafe { ShowWindowAsync(h, if visible { SW_SHOWMINNOACTIVE } else { SW_HIDE }) };
+            }
+            return exited.is_none_or(|status| status.success());
+        }
+        if let Some(status) = exited {
+            return status.success();
+        }
+        if Instant::now() >= deadline {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 pub(super) fn scan(previous: &[Desktop]) -> Vec<Desktop> {
@@ -202,14 +246,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_player_commands_have_an_appcommand() {
-        use super::super::Cmd;
-        assert_eq!(app_command(Cmd::Prev), Some(LPARAM(12 << 16)));
-        assert_eq!(app_command(Cmd::Next), Some(LPARAM(11 << 16)));
-        assert_eq!(app_command(Cmd::Toggle), Some(LPARAM(14 << 16)));
-        for other in [Cmd::Seek(0.0), Cmd::Other, Cmd::Changed, Cmd::Players, Cmd::Sessions, Cmd::Song] {
-            assert_eq!(app_command(other), None);
+    fn orpheus_only_encodes_the_four_explicit_playback_requests() {
+        for (button, payload) in
+            [(Button::Previous, "eyJjbWQiOiJwcmV2aW91cyJ9"), (Button::Next, "eyJjbWQiOiJuZXh0In0="), (Button::Pause, "eyJjbWQiOiJwYXVzZSJ9"), (Button::Play, "eyJjbWQiOiJyZXN1bWUifQ==")]
+        {
+            assert_eq!(web_command(button).unwrap(), format!("--webcmd=orpheus://{payload}"));
         }
+    }
+
+    #[test]
+    fn protocol_must_belong_to_the_selected_executable() {
+        let exe = r"C:\Music Player\cloudmusic.exe";
+        assert!(handler_matches(exe, r#""C:\Music Player\CloudMusic.exe"--webcmd="%1""#));
+        assert!(handler_matches(exe, r#""C:\Music Player\cloudmusic.exe" --webcmd="%1""#));
+        assert!(!handler_matches(exe, r#""C:\Other\cloudmusic.exe" --webcmd="%1""#));
+        assert!(!handler_matches(exe, r#""C:\Music Player\cloudmusic.exe" --webcmd="%1" --other"#));
     }
 
     #[test]

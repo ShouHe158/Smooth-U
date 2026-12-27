@@ -125,6 +125,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             let t = st.track.as_mut()?;
             t.app = std::env::var("SMOOTH_RENDER_PLAYER").unwrap_or_else(|_| "cloudmusic.exe".into());
             t.desktop = Some("网易云音乐");
+            t.desktop_target = Some(os::media::DesktopTarget { pid: 1, window: 1 });
             t.artist = "The Quiet Hours".into();
             t.cover = None;
             st.cover = None;
@@ -654,6 +655,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.set_track(Some(os::media::Track {
         app: "MSEdge".into(),
         desktop: None,
+        desktop_target: None,
         title: "Northern Lights".into(),
         artist: "The Quiet Hours".into(),
         cover: Some(cover),

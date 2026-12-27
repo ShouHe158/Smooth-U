@@ -29,6 +29,7 @@ pub enum Grab {
         slot: Slot,
         place: Place,
         label: String,
+        media: Option<smooth_platform::media::Cmd>,
         button: Button,
         x: f32,
         y: f32,
@@ -424,7 +425,8 @@ impl App {
                     self.squeeze(n, slot, true);
                 }
                 self.feel(n, slot, place, Some((x, y)));
-                Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: spot.drag.clone(), take: spot.take }
+                let media = if let Act::Media(c) = spot.act { Some(c) } else { None };
+                Grab::Press { win: h, slot, place, label: spot.label.clone(), media, button, x, y, drag: spot.drag.clone(), take: spot.take }
             }
         };
     }
@@ -474,13 +476,14 @@ impl App {
                 self.drag_preview((x - zero) / pitch);
                 self.drop_preview(button == Button::Left);
             }
-            Grab::Press { win, slot, place, label, button: b, .. } if win == h && b == button => {
+            Grab::Press { win, slot, place, label, media, button: b, .. } if win == h && b == button => {
                 self.squeeze(n, slot, false);
                 self.feel(n, slot, place, None);
                 let hit = self.screens[n].hit(&self.st, x, y);
                 let Some((spot, from)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
                 // The page may have changed in the meantime; then this is a different button.
-                if hit != Some((slot, Some(place))) || spot.label != label {
+                let current_media = if let Act::Media(c) = spot.act { Some(c) } else { None };
+                if hit != Some((slot, Some(place))) || spot.label != label || current_media != media {
                     return;
                 }
                 let at = At { monitor, slot, from, x, y };

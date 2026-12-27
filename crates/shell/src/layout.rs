@@ -181,6 +181,7 @@ mod tests {
         let track = |playing| smooth_platform::media::Track {
             app: "Player".into(),
             desktop: None,
+            desktop_target: None,
             title: "Example".into(),
             artist: String::new(),
             cover: None,

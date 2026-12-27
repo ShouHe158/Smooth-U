@@ -61,8 +61,10 @@ fn music(ui: &mut Ui, mut a: Rect) {
     let mut row = a.cut_bottom(32.0);
     // Native sessions already have transport keys in the card. Desktop
     // players keep their Open button even when they support these controls.
-    if t.desktop.is_some() && (t.can_prev || t.can_next) {
-        super::home::transport_keys(ui, row.cut_left(128.0), t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
+    if let Some(target) = t.desktop_target {
+        let cmd = |b| Cmd::Desktop(target, b);
+        let toggle = if t.playing { Button::Pause } else { Button::Play };
+        super::home::transport_keys(ui, row.cut_left(128.0), t.playing, t.can_prev.then(|| cmd(Button::Previous)), Some(cmd(toggle)), t.can_next.then(|| cmd(Button::Next)));
         row.cut_left(16.0);
     }
     let (label, unavailable) = match smooth_core::i18n::language_code() {
@@ -602,6 +604,62 @@ mod tests {
             st.players.push(Player { key, app: app.into(), playing: key == 1, can_play_pause: true, can_prev: false, can_next: false });
         }
         st
+    }
+
+    #[test]
+    fn desktop_music_buttons_hit_their_own_actions_at_150_percent() -> windows::core::Result<()> {
+        use crate::surface::{Cx, Surface};
+        use smooth_compose::{parts::Lens, Backdrop, Gfx, GlassStyle};
+        use windows::Win32::System::WinRT::*;
+
+        // Paint a detached surface so the test uses the real page hit test without a desktop window.
+        let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let _queue = unsafe { CreateDispatcherQueueController(queue)? };
+        let scale = 1.5;
+        let gfx = Gfx::new()?;
+        let lens = Lens::new(&gfx)?;
+        let style = GlassStyle::new(&gfx, Backdrop::Solid, scale, 0.0)?;
+        let ctx = Ctx { apps: 0, monitor: 1, w: 1280.0, h: 720.0 };
+        let what = What::Widget(Island::Music);
+        let mut st = example();
+        let exe = r"C:\Test\cloudmusic.exe";
+        let target = smooth_platform::media::DesktopTarget { pid: 1, window: 1 };
+        st.wins[0].exe = exe.into();
+        st.sound.sessions.push(smooth_platform::audio::Session { exe: exe.into(), volume: 0.5, muted: false, playing: true });
+        st.set_track(Some(smooth_platform::media::Track {
+            app: exe.into(),
+            desktop: Some("网易云音乐"),
+            desktop_target: Some(target),
+            title: "Example".into(),
+            artist: String::new(),
+            cover: None,
+            playing: true,
+            rate: 1.0,
+            position: 0.0,
+            duration: 0.0,
+            timeline_valid: false,
+            at: std::time::Instant::now(),
+            can_next: true,
+            can_prev: true,
+            can_seek: false,
+            sources: 1,
+        }));
+        for playing in [true, false] {
+            st.track.as_mut().unwrap().playing = playing;
+            let cx = Cx { gfx: &gfx, st: &st, motion: Default::default(), ctx, scale, lens: &lens };
+            let (w, h) = size(&st, ctx, &what);
+            let r = rect(200.0, 300.0, w, h);
+            let surface = Surface::new(&cx, &style, (ctx.w * scale, ctx.h * scale), &what, r, (0.5, 1.0))?;
+            let toggle = if playing { "Pause" } else { "Play" };
+            // Physical pixel centres of the three buttons relative to the panel.
+            let play = if playing { Button::Pause } else { Button::Play };
+            for (px, label, expected) in [(51.0, "Previous", Button::Previous), (123.0, toggle, play), (195.0, "Next", Button::Next)] {
+                let (x, y) = surface.local(r.x + px / scale, r.y + 243.0 / scale).unwrap();
+                let spot = surface.page.hit(x, y).and_then(|p| surface.page.spot(p)).expect("transport button");
+                assert!(matches!(spot.act, Act::Media(Cmd::Desktop(key, button)) if key == target && button == expected), "{label} must send {expected:?}");
+            }
+        }
+        Ok(())
     }
 
     #[test]
