@@ -38,6 +38,7 @@ pub enum Msg {
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
     Copied(Copied),
+    CopyPreview(u32, CopyLabel),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
     /// It has been let go; `true` when somebody took it.
@@ -134,18 +135,59 @@ pub struct Copied {
     pub small: Option<Pixels>,
 }
 
+/// The taskbar keeps only a short, screened label in memory. Never use a
+/// notification or a pinned item from the history as the current clipboard.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CopyLabel {
+    Text(String),
+    Files(String),
+    Picture(Option<(u32, u32)>),
+    Hidden,
+}
+impl CopyLabel {
+    pub fn for_kind(kind: &StashKind, picture: Option<Picture>) -> Self {
+        use smooth_core::stash::copy_preview;
+        match kind {
+            StashKind::Text(_) => copy_preview(kind).map_or(Self::Hidden, Self::Text),
+            StashKind::Files(_) => copy_preview(kind).map_or(Self::Hidden, Self::Files),
+            StashKind::Image(_) => Self::Picture(picture.map(|p| (p.w, p.h))),
+            StashKind::Code { .. } => Self::Hidden,
+        }
+    }
+}
+
+pub struct ClipRequest {
+    pub history: bool,
+    pub preview: bool,
+}
+
 /// Reads what was copied, when told that something was. Programs may take their time to hand it over,
 /// and a big picture takes a while to save.
-pub fn clips(link: &Link) -> Sender<()> {
-    let (tx, rx) = channel::<()>();
+pub fn clips(link: &Link) -> Sender<ClipRequest> {
+    let (tx, rx) = channel::<ClipRequest>();
     let link = link.clone();
     thread("clipboard", move || {
         let mut sequence = 0;
-        while rx.recv().is_ok() {
+        while let Ok(mut request) = rx.recv() {
             // Of several in a row only the last is still there.
-            while rx.try_recv().is_ok() {}
-            // What we copied ourselves is already where it belongs.
-            if os::clipboard::owner() == link.host {
+            for next in rx.try_iter() {
+                request.history |= next.history;
+                request.preview = next.preview;
+            }
+            // On startup and for our own copies the preview must not add to history.
+            if !request.history || os::clipboard::owner() == link.host {
+                if request.preview {
+                    let mut seen = 0;
+                    if let Some(clip) = os::clipboard::read_changed(0, &mut seen) {
+                        let label = match clip {
+                            os::clipboard::Clip::Text(t) => CopyLabel::for_kind(&StashKind::Text(t), None),
+                            os::clipboard::Clip::Files(f) => CopyLabel::for_kind(&StashKind::Files(f), None),
+                            os::clipboard::Clip::Image(p) => CopyLabel::Picture(Some((p.w, p.h))),
+                            os::clipboard::Clip::Png(_) => CopyLabel::Picture(None),
+                        };
+                        link.send(Msg::CopyPreview(seen, label));
+                    }
+                }
                 continue;
             }
             // Asked first: the program may be gone once its picture has been read.
@@ -158,6 +200,9 @@ pub fn clips(link: &Link) -> Sender<()> {
                 os::clipboard::Clip::Png(b) => keep_picture(&os::image::decode(&b, 0).ok()?, Some(&b), &from),
             });
             if let Some(c) = c {
+                if request.preview && sequence != 0 && sequence == os::clipboard::sequence() {
+                    link.send(Msg::CopyPreview(sequence, CopyLabel::for_kind(&c.kind, c.picture)));
+                }
                 link.send(Msg::Copied(c));
             }
         }

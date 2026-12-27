@@ -432,6 +432,7 @@ pub struct State {
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
     pub stash: Stash,
+    pub recent_copy: Option<(u32, crate::jobs::CopyLabel)>,
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
@@ -525,6 +526,7 @@ impl State {
             own: vec![],
             todos: vec![],
             stash: Default::default(),
+            recent_copy: None,
             screen: Default::default(),
             accounts: vec![],
             found: Default::default(),
@@ -643,6 +645,14 @@ impl State {
 
     pub fn music_visible(&self) -> bool {
         self.cfg.bar.show_music && self.track.as_ref().is_some_and(|t| t.playing || self.music_started)
+    }
+
+    pub fn copy_enabled(&self) -> bool {
+        self.cfg.bar.show_music && self.cfg.bar.idle_clipboard && self.cfg.feeds.clipboard
+    }
+
+    pub fn copy_visible(&self) -> bool {
+        self.copy_enabled() && !self.music_visible()
     }
 
     pub fn pill(&self) -> Pill {

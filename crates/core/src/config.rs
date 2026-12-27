@@ -194,6 +194,8 @@ pub struct Bar {
     /// Older configurations always contained a pill in the order. Only show it by explicit choice.
     pub show_pill: bool,
     pub show_music: bool,
+    /// Reuse the music slot while idle, only when clipboard history is enabled.
+    pub idle_clipboard: bool,
     /// Percentage of the row's unused space to put before each island.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub positions: BTreeMap<Island, u8>,
@@ -437,6 +439,7 @@ impl Default for Bar {
             order: vec![Disk, Memory, Cpu, Status, Music, Apps, ShowDesktop],
             show_pill: false,
             show_music: true,
+            idle_clipboard: true,
             input_language: true,
             shadow: BarShadow::default(),
             positions: BTreeMap::new(),

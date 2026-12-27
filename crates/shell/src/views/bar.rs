@@ -88,6 +88,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
 fn detail(st: &State, i: Island) -> String {
     let s = &st.stats;
     match i {
+        Island::Music if st.copy_visible() => copy_label(st).1,
         Island::Music => st.track.as_ref().map_or_else(String::new, |t| {
             let status = if t.playing { tr("Now playing") } else { tr("Paused") };
             [status, t.title.trim(), t.artist.trim()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
@@ -134,6 +135,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
+        Island::Music if st.copy_visible() => Some((tr("Clipboard").into(), Act::Toggle(What::Clips))),
         Island::Music => w("Music"),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
@@ -619,7 +621,45 @@ fn music_width(screen: f32) -> f32 {
     (screen * 0.14).round().clamp(150.0, 218.0)
 }
 
+fn copy_label(st: &State) -> (char, String) {
+    use crate::jobs::CopyLabel;
+    match st.recent_copy.as_ref().map(|(_, label)| label) {
+        Some(CopyLabel::Text(text)) => (g::COPY, text.clone()),
+        Some(CopyLabel::Files(name)) => (g::FOLDER, name.clone()),
+        Some(CopyLabel::Picture(Some((w, h)))) => (g::PICTURE, format!("{} · {w} × {h}", tr("Picture"))),
+        Some(CopyLabel::Picture(None)) => (g::PICTURE, tr("Picture").into()),
+        Some(CopyLabel::Hidden) => (g::LOCK, tr("Hidden").into()),
+        None => (g::COPY, tr("Nothing here yet").into()),
+    }
+}
+
+fn copy_slot(ui: &mut Ui, mut r: Rect) {
+    let (icon, text) = copy_label(ui.st);
+    let caption = match smooth_core::i18n::language_code() {
+        "zh-cn" => "最近复制",
+        "zh-tw" => "最近複製",
+        _ => "Last copied",
+    };
+    r.cut_left(6.);
+    let badge = r.cut_left(30.).center(30., 30.);
+    ui.p.fill(badge, 11., ui.c.accent.alpha(0.15));
+    ui.p.icon(icon, badge, 15., ui.c.accent);
+    r.cut_left(9.);
+    r.cut_right(13.);
+    let top = rect(r.x, r.cy() - 17., r.w, 18.);
+    let style = Ui::style(13., 600, ui.c.text, Align::Left);
+    if ui.st.cfg.look.marquee && ui.st.look.animations && ui.p.measure(&text, style.size, style.weight) > top.w {
+        ui.out.marquee = Some((top, text, style));
+    } else {
+        ui.p.text(&text, top, style);
+    }
+    ui.text(caption, rect(r.x, r.cy(), r.w, 16.), 11.5, 400, ui.c.dim);
+}
+
 fn music(f: &mut Flow, st: &State, ctx: Ctx) {
+    if st.copy_visible() {
+        return f.add(music_width(ctx.w), copy_slot);
+    }
     let c = f.c;
     let Some(t) = st.track.as_ref().filter(|_| st.music_visible()) else { return };
     f.add(music_width(ctx.w), |ui, mut r| {
@@ -891,6 +931,24 @@ pub fn code(ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn clipboard_slot_opens_history_and_never_falls_back_to_a_stale_title() {
+        use super::*;
+        use crate::jobs::CopyLabel;
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        st.cfg.feeds.clipboard = true;
+        st.recent_copy = Some((1, CopyLabel::Text("example".into())));
+        assert!(st.copy_visible());
+        assert_eq!(detail(&st, Island::Music), "example");
+        assert!(matches!(whole(&st, Island::Music), Some((_, Act::Toggle(What::Clips)))));
+        st.recent_copy = Some((2, CopyLabel::Hidden));
+        assert_eq!(copy_label(&st).0, g::LOCK);
+        st.cfg.feeds.clipboard = false;
+        assert!(!st.copy_visible());
+        assert!(detail(&st, Island::Music).is_empty());
+    }
+
     #[test]
     fn music_opens_its_own_panel_and_fits_small_screens() {
         use super::*;

@@ -69,6 +69,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Menu(Menu::Keyboard) => tr("Keyboard layout").into(),
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
+        What::Island(smooth_core::config::Island::Music) if st.copy_visible() => tr("Clipboard").into(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
     }
 }
@@ -80,7 +81,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
         What::Compact | What::Island(I::Status) => LANGUAGE | CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
         What::Island(I::Tray) => TRAY | ICONS,
-        What::Island(I::Music) => MEDIA | ICONS,
+        What::Island(I::Music) => MEDIA | ICONS | LISTS,
         What::Widget(I::Music) => MEDIA | ICONS | TIMER | VIEW | APPS | SOUND,
         What::Island(I::ShowDesktop) => 0,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
@@ -150,6 +151,7 @@ pub fn key(st: &State, w: &What) -> Key {
             },
             String::new(),
         ),
+        What::Island(I::Music) if st.copy_visible() => ("clipboard-preview".into(), String::new()),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home | What::Clock => (format!("{w:?}"), format!("{:?}", st.tab)),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),

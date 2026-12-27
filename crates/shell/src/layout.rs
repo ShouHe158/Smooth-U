@@ -18,7 +18,7 @@ pub const STRIP: f32 = INSET + bar::H + MARGIN - 1.0;
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     // A hidden player keeps its saved slot, but takes no part in sizing, overflow or alignment.
-    let music = st.music_visible();
+    let music = st.music_visible() || st.copy_visible();
     let visible = |i: &Island| music || *i != Island::Music;
     let order = || st.cfg.bar.order.iter().copied().filter(visible);
     let index = |kind| order().position(|i| i == kind);
@@ -237,6 +237,29 @@ mod tests {
                 assert_eq!(islands(&st, &sh, &mut ctx, grown), idle);
                 assert_eq!(ctx.apps, idle_slots);
             }
+            // A dormant desktop title is not a pause until the player has actually played.
+            st.cfg.feeds.clipboard = true;
+            let mut desktop = track(false);
+            desktop.desktop = Some("网易云音乐");
+            desktop.duration = 0.;
+            desktop.position = 0.;
+            desktop.timeline_valid = false;
+            st.set_track(Some(desktop.clone()));
+            assert!(st.copy_visible() && !st.music_visible());
+            st.recent_copy = Some((7, crate::jobs::CopyLabel::Text("example".into())));
+            assert_eq!(islands(&st, &sh, &mut ctx, None), active);
+            assert_eq!(ctx.apps, active_slots);
+            for playing in [true, false, true, false] {
+                desktop.playing = playing;
+                st.set_track(Some(desktop.clone()));
+                assert!(st.music_visible() && !st.copy_visible());
+                assert_eq!(islands(&st, &sh, &mut ctx, None), active);
+            }
+            st.set_track(None);
+            assert!(st.copy_visible() && !st.music_visible());
+            assert_eq!(islands(&st, &sh, &mut ctx, None), active);
+            st.cfg.bar.idle_clipboard = false;
+            assert_eq!(islands(&st, &sh, &mut ctx, None), idle);
             assert_eq!(st.cfg.bar.order, [Apps, Music, Status]);
             assert_eq!(st.cfg.bar.positions, positions);
         }

@@ -90,6 +90,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "bar" => return Some(vec![]),
         "music-idle" | "music-playing" | "music-paused" | "music-stopped" => {
             st.cfg.bar.order = vec![Island::Memory, Island::Cpu, Island::Network, Island::Status, Island::Music, Island::Apps, Island::ShowDesktop];
+            st.cfg.feeds.clipboard = true;
+            st.recent_copy = Some((1, crate::jobs::CopyLabel::Text("周五下午三点开会".into())));
             match name {
                 "music-idle" => {
                     let mut idle = st.track.clone()?;
@@ -107,6 +109,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => {}
             }
             return Some(vec![]);
+        }
+        "copy-preview" | "copy-hidden" | "copy-picture" => {
+            st.set_track(None);
+            st.cfg.feeds.clipboard = true;
+            let label = match name {
+                "copy-hidden" => crate::jobs::CopyLabel::Hidden,
+                "copy-picture" => crate::jobs::CopyLabel::Picture(Some((1920, 1080))),
+                _ => crate::jobs::CopyLabel::Text("周五下午三点开会".into()),
+            };
+            st.recent_copy = Some((1, label));
+            What::Island(Island::Music)
         }
         "desktop-music" | "music-local" => {
             let t = st.track.as_mut()?;

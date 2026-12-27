@@ -371,6 +371,14 @@ fn rows(l: &mut List, p: Page) {
                 _ => "Show during playback and pause. Hide when playback stops or the player exits.",
             };
             l.toggle(tr("Music"), note, cfg.bar.show_music, |c| c.bar.show_music ^= true);
+            if cfg.bar.show_music {
+                let (label, note) = match smooth_core::i18n::language_code() {
+                    "zh-cn" => ("空闲时显示最近复制", "音乐隐藏后，在原位置预览剪贴板。共享屏幕时请注意隐私。"),
+                    "zh-tw" => ("閒置時顯示最近複製", "音樂隱藏後，在原位置預覽剪貼簿。分享螢幕時請注意隱私。"),
+                    _ => ("Show last copy when idle", "Show a clipboard preview in the same spot. It can be seen when sharing your screen."),
+                };
+                l.toggle(label, if cfg.feeds.clipboard { note } else { tr("What you copy is not remembered") }, cfg.bar.idle_clipboard, |c| c.bar.idle_clipboard ^= true);
+            }
             l.toggle(tr("Show input language"), tr("Click the language beside the clock to switch keyboards"), cfg.bar.input_language, |c| c.bar.input_language ^= true);
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));

@@ -152,7 +152,7 @@ pub struct Services {
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
     pub stats: Sender<StatsAsk>,
-    pub clips: Sender<()>,
+    pub clips: Sender<jobs::ClipRequest>,
     pub loader: Loader,
 }
 impl Services {
@@ -385,6 +385,9 @@ impl App {
         // take_over reserves space after asking Explorer to hide its bar. Reserving it
         // in build would queue a strip helper per screen ahead of that request.
         a.take_over();
+        if a.st.copy_enabled() && !run.hands_off {
+            let _ = a.to.clips.send(jobs::ClipRequest { history: false, preview: true });
+        }
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
@@ -810,7 +813,12 @@ impl App {
             Ev::Shell(code, h) => self.shell(code, h),
             Ev::Clipboard => {
                 if self.st.cfg.feeds.clipboard {
-                    let _ = self.to.clips.send(());
+                    let preview = self.st.copy_enabled();
+                    if preview && self.st.recent_copy.as_ref().is_some_and(|(seq, _)| *seq != os::clipboard::sequence()) {
+                        self.st.recent_copy = None;
+                        self.dirty |= topic::LISTS;
+                    }
+                    let _ = self.to.clips.send(jobs::ClipRequest { history: true, preview });
                 }
             }
             Ev::Settings(what) => {
@@ -1132,6 +1140,12 @@ impl App {
                 self.dirty |= topic::STATS;
             }
             Msg::Copied(c) => self.copied(c),
+            Msg::CopyPreview(seq, label) => {
+                if st.copy_enabled() && seq != 0 && seq == os::clipboard::sequence() {
+                    st.recent_copy = Some((seq, label));
+                    self.dirty |= topic::LISTS;
+                }
+            }
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
             Msg::Icon(k, p) => {
@@ -2412,6 +2426,11 @@ impl App {
         }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();
+        }
+        if !self.st.copy_enabled() {
+            self.st.recent_copy = None;
+        } else if (!was.bar.show_music || !was.bar.idle_clipboard || !was.feeds.clipboard) && !self.run.hands_off {
+            let _ = self.to.clips.send(jobs::ClipRequest { history: false, preview: true });
         }
         if was.weather.town != now.weather.town {
             self.st.weather = None;
