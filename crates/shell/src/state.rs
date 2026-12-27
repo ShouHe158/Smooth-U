@@ -240,6 +240,7 @@ pub enum Act {
     Wallpaper(String),
     ScreenDay(i64),
     Url(String),
+    BrowsePath(String),
     Reveal(String),
     Copy(String),
     Town(Town),
@@ -389,6 +390,7 @@ pub struct State {
     pub tasks: Vec<Task>,
     pub order: Vec<String>,
     pub taskbar_pins: Vec<String>,
+    pub arke: Option<os::arke::Arke>,
     /// The same pins as Windows keeps them.
     pub shortcuts: Vec<smooth_core::tasks::Shortcut>,
     pub icons: RefCell<HashMap<String, Option<Rc<Bitmap>>>>,
@@ -457,6 +459,8 @@ pub struct State {
     /// The main one of the screens with a bar.
     pub main: isize,
     pub claude_ready: bool,
+    /// A property of this process, never persisted in the user's configuration.
+    pub trial: bool,
     pub autostart: crate::install::Startup,
 }
 
@@ -485,6 +489,7 @@ impl State {
             tasks: vec![],
             order: vec![],
             taskbar_pins: vec![],
+            arke: None,
             shortcuts: vec![],
             icons: Default::default(),
             wanted: Default::default(),
@@ -541,6 +546,7 @@ impl State {
             monitor: 0,
             main: 0,
             claude_ready: false,
+            trial: false,
             autostart: crate::install::Startup::Off,
         }
     }
@@ -594,6 +600,10 @@ impl State {
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)
     }
+    pub fn file_manager(&self) -> Option<&os::arke::Arke> {
+        self.arke.as_ref().filter(|_| self.cfg.general.prefer_arke)
+    }
+
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
     }

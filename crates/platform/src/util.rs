@@ -258,8 +258,8 @@ pub fn edit(path: &str) -> bool {
     unsafe { ShellExecuteW(None, w!("edit"), &HSTRING::from(path), None, None, SW_SHOWNORMAL).0 as isize > 32 }
 }
 /// Show a file selected in its folder.
-pub fn reveal(path: &str) {
-    run("explorer.exe", &format!("/select,\"{path}\""), false);
+pub fn reveal(path: &str) -> bool {
+    run("explorer.exe", &format!("/select,\"{path}\""), false)
 }
 
 /// Bring a window to the front and give it the keyboard.

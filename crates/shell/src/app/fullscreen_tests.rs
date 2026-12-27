@@ -47,7 +47,7 @@ fn borderless_start() -> Result<()> {
     unsafe {
         windows::Win32::System::Ole::OleInitialize(None)?;
     }
-    let mut app = App::new(Run { logon: false, hands_off: true, screens: 1 })?;
+    let mut app = App::new(Run { hands_off: true, screens: 1, ..Run::default() })?;
     app.st.cfg.general.replace_taskbar = false;
     // Drive the handler directly without installing global keyboard hooks.
     app.st.cfg.general.win_key = false;

@@ -277,6 +277,17 @@ pub fn island_name(i: Island) -> &'static str {
 fn rows(l: &mut List, p: Page) {
     let st = l.ui.st;
     let cfg = &st.cfg;
+    if st.trial && matches!(p, Page::General | Page::Keys) {
+        l.section("--try");
+        l.note(match smooth_core::i18n::language_code() {
+            "zh-cn" => "试用模式保留系统任务栏、托盘和快捷键，无法调整开机自启。外观设置会保存。退出后不带 --try 启动即可进入普通模式。",
+            "zh-tw" => "試用模式保留系統工作列、通知區域和快速鍵，無法調整開機自動啟動。外觀設定會儲存。結束後不帶 --try 啟動即可進入一般模式。",
+            _ => "Preview keeps the Windows taskbar, tray and shortcuts. Startup controls are disabled. Appearance changes are saved. Quit and start without --try for normal use.",
+        });
+        if p == Page::Keys {
+            return;
+        }
+    }
     match p {
         Page::General => {
             l.section(tr("Basics"));
@@ -288,6 +299,16 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, tr("24 h") => Clock::H24, tr("12 h") => Clock::H12));
             l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
+            let (label, missing) = match smooth_core::i18n::language_code() {
+                "zh-cn" => ("用 Arke 打开文件夹和定位文件", "未检测到 Arke，将使用系统默认方式"),
+                "zh-tw" => ("使用 Arke 開啟資料夾和定位檔案", "未偵測到 Arke，將使用系統預設方式"),
+                _ => ("Use Arke for folders and file locations", "Arke was not detected. Using Windows instead."),
+            };
+            let location = st.arke.as_ref().and_then(|a| a.path().to_str()).unwrap_or(missing);
+            l.toggle(label, location, cfg.general.prefer_arke, |c| c.general.prefer_arke ^= true);
+            if st.trial {
+                return;
+            }
             l.section("Windows");
             use crate::install::Startup;
             let options = [(tr("No startup"), Startup::Off), (tr("Standard startup"), Startup::Normal), (tr("Fast startup"), Startup::Fast)];
@@ -354,6 +375,7 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
             );
             match cfg.bar.hide {
+                Hide::Never if st.trial => {}
                 Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
@@ -586,28 +608,43 @@ fn rows(l: &mut List, p: Page) {
         Page::Privacy => {
             l.section(tr("What stays here"));
             l.note(tr("There is no account and no tracking. Notes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));
-            l.note(tr("Login codes are forgotten when Smooth U closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
+            l.note(
+                &tr("Login codes are forgotten when Smooth U closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them.")
+                    .replace("Smooth U", smooth_core::APP),
+            );
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
-            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
+            if crate::update::ENABLED {
+                l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
+            } else {
+                l.note(match smooth_core::i18n::language_code() {
+                    "zh-cn" => "此版本不会联网检查更新。启用天气、日历订阅或 GitHub 贡献记录时，会向相应服务请求数据。网页搜索会在浏览器中打开。",
+                    "zh-tw" => "此版本不會連線檢查更新。啟用天氣、行事曆訂閱或 GitHub 貢獻記錄時，會向對應服務要求資料。網頁搜尋會在瀏覽器中開啟。",
+                    _ => "This build skips online update checks. Weather, calendar subscriptions and GitHub activity contact their services when enabled. Web searches open in your browser.",
+                });
+            }
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {
             l.section(smooth_core::APP);
-            let u = &st.update;
             let title = format!("{} {}", tr("Version"), Version::own());
-            let last = || u.looked.map_or(String::new(), |t| tr("looked at {}").replace("{}", &st.clock(minutes(t))));
-            match (&u.stage, u.newer()) {
-                (Stage::Fetching(_) | Stage::Ready, _) => drop(l.row(&title, tr("Fetching the new version"), 0.0)),
-                (_, Some(r)) => l.button(&title, &tr("Smooth U {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
-                (Stage::Looking, _) => drop(l.row(&title, tr("Looking for a new version…"), 0.0)),
-                (Stage::Failed(e), _) => l.button(&title, e, tr("Look again"), Act::LookForUpdate),
-                (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
-                (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
+            if crate::update::ENABLED {
+                let u = &st.update;
+                let last = || u.looked.map_or(String::new(), |t| tr("looked at {}").replace("{}", &st.clock(minutes(t))));
+                match (&u.stage, u.newer()) {
+                    (Stage::Fetching(_) | Stage::Ready, _) => drop(l.row(&title, tr("Fetching the new version"), 0.0)),
+                    (_, Some(r)) => l.button(&title, &tr("Smooth U {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
+                    (Stage::Looking, _) => drop(l.row(&title, tr("Looking for a new version…"), 0.0)),
+                    (Stage::Failed(e), _) => l.button(&title, e, tr("Look again"), Act::LookForUpdate),
+                    (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
+                    (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
+                }
+                l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
+            } else {
+                let _ = l.row(&title, crate::update::disabled_text(), 0.0);
             }
-            l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
-            l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
-            l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
+            l.note(&tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft.").replace("Smooth U", smooth_core::APP));
+            l.button(tr("Quit"), if st.trial { "" } else { tr("The Windows taskbar comes back at once") }, tr("Quit"), Act::Quit);
         }
     }
 }

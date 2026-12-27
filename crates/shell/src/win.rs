@@ -81,6 +81,7 @@ thread_local! {
     static HIGH: Cell<u16> = const { Cell::new(0) };
     static CALLED: Cell<bool> = const { Cell::new(false) };
     static WATCHED: Cell<isize> = const { Cell::new(0) };
+    static RESTORE_ON_END: Cell<bool> = const { Cell::new(false) };
     static IDS: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
 }
 
@@ -263,7 +264,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 push(Ev::Ending);
                 return LRESULT(1);
             }
-            WM_ENDSESSION if w.0 != 0 => smooth_platform::taskbar::give_back(std::time::Duration::from_secs(2)),
+            WM_ENDSESSION if w.0 != 0 && RESTORE_ON_END.get() => smooth_platform::taskbar::give_back(std::time::Duration::from_secs(2)),
             WM_GETOBJECT => {
                 if let Some(r) = crate::uia::answer(h, w, l) {
                     return r;
@@ -286,7 +287,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
 pub const CLASS: PCWSTR = w!("SmoothShell");
 const HOST: PCWSTR = w!("SmoothShellHost");
 
-pub fn register() -> Result<()> {
+pub fn register(restore_on_end: bool) -> Result<()> {
+    RESTORE_ON_END.set(restore_on_end);
     unsafe {
         let hi = GetModuleHandleW(None)?;
         IDS.set([RegisterWindowMessageW(w!("SHELLHOOK")), RegisterWindowMessageW(w!("TaskbarCreated")), call_message()]);

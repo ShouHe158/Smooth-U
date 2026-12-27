@@ -1124,7 +1124,7 @@ impl App {
         };
         match k {
             Key::Win => {
-                if self.st.cfg.general.replace_taskbar && !self.run.hands_off {
+                if self.st.cfg.general.replace_taskbar && self.run.controls_shell() {
                     smooth_platform::taskbar::cover();
                     self.after(Tick::Cover, 160);
                 }
@@ -1199,7 +1199,16 @@ impl App {
             VK_G => "ms-gamebar:",
             VK_I => "ms-settings:",
             VK_P => "DisplaySwitch.exe",
-            VK_E => "explorer.exe",
+            // Only the suppressed-key fallback. Normal Win+E stays with Arke's own hook.
+            VK_E => {
+                self.close(false);
+                let manager = self.st.file_manager().cloned();
+                return util::thread("win-e", move || {
+                    if !manager.is_some_and(|a| a.home(false)) {
+                        util::run("explorer.exe", "", false);
+                    }
+                });
+            }
             VK_R => {
                 self.close(false);
                 return util::thread("run", || {

@@ -46,6 +46,7 @@ pub enum Msg {
     /// The id and the name of an app that is gone, or what went wrong.
     Uninstalled(String, String, Result<(), String>),
     BinError(String),
+    BrowseError,
     Apps(Vec<os::apps::App>),
     /// Installed apps changed on this computer.
     AppsChanged,
@@ -313,8 +314,11 @@ pub fn wallpapers(link: &Link) {
 
 static QUERY: AtomicU64 = AtomicU64::new(0);
 pub fn files(link: &Link, query: String) {
-    let link = link.clone();
     let turn = QUERY.fetch_add(1, SeqCst) + 1;
+    if crate::search::path_input(&query) {
+        return;
+    }
+    let link = link.clone();
     thread("files", move || {
         const MAX: usize = 8;
         // Something else may be typed in the meantime.
@@ -439,7 +443,7 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
             all.extend(codex(home.join("sessions"), codex_since));
         }
         let files = t3_files();
-        let mut t3: Vec<Plan> = files.iter().flatten().filter_map(|f| usage::t3(&std::fs::read_to_string(f).ok()?)).collect();
+        let mut t3: Vec<Plan> = files.iter().filter(|_| cfg.t3).flatten().filter_map(|f| usage::t3(&std::fs::read_to_string(f).ok()?)).collect();
         // It reads all accounts together, so one that stayed behind was removed there.
         let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
         t3.retain(|p| p.seen > newest - 86400);

@@ -92,7 +92,7 @@ fn online(req: &Request) -> Option<Pixels> {
     let body = web::fetch(&format!("https://musicbrainz.org/ws/2/recording?fmt=json&limit=5&query={q}"), 1024 * 1024, |_| {}).ok()?;
     let data: Value = serde_json::from_slice(&body).ok()?;
     for song in data["recordings"].as_array()? {
-        if !song["title"].as_str().is_some_and(|s| fold(s) == fold(&req.title)) {
+        if song["title"].as_str().is_none_or(|s| fold(s) != fold(&req.title)) {
             continue;
         }
         if !song["artist-credit"].as_array().is_some_and(|a| a.iter().any(|v| v["name"].as_str().is_some_and(|s| artist_matches(s, &req.artist)))) {

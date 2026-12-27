@@ -11,7 +11,8 @@ use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use smooth_platform::{apps, arke, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use std::path::Path;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::RECT;
 
@@ -31,6 +32,10 @@ impl App {
         let target = self.input_target;
         if at.slot == Slot::Menu {
             self.close_menu();
+        }
+        if self.run.trial && matches!(a, Act::Autostart(_) | Act::RestartExplorer | Act::LookForUpdate | Act::Update) {
+            self.say("--try", tr("Not available"));
+            return;
         }
         match a {
             Act::ChooseKeyboard(key) => {
@@ -82,13 +87,13 @@ impl App {
 
             Act::App(id) => self.app(&id, at.monitor),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
-            Act::Launch(id) => self.launch(id, false),
+            Act::Launch(id) => self.launch(id, false, false),
             Act::EmptyRecycleBin => {
                 self.close(false);
                 jobs::empty_bin(&self.link);
             }
-            Act::Admin(id) => self.launch(id, true),
-            Act::NewWindow(id) => self.launch(id, false),
+            Act::Admin(id) => self.launch(id, true, false),
+            Act::NewWindow(id) => self.launch(id, false, true),
             Act::Pin(id) => {
                 let mut v = self.st.pins().to_vec();
                 if !v.contains(&id) {
@@ -373,19 +378,24 @@ impl App {
                 self.expect();
                 self.close(false);
                 let shot = u.starts_with("ms-screenclip:");
+                let manager = self.st.file_manager().cloned();
+                let link = self.link.clone();
                 util::thread("open", move || {
                     if shot {
                         // Our own panel should not be in the picture.
                         std::thread::sleep(Duration::from_millis(350));
                     }
-                    util::open(&u);
+                    if manager.is_some() && arke::filesystem(Path::new(&u)) && Path::new(&u).is_dir() {
+                        if !arke::navigate(manager.as_ref(), &u, false) {
+                            link.send(jobs::Msg::BrowseError);
+                        }
+                    } else {
+                        util::open(&u);
+                    }
                 });
             }
-            Act::Reveal(p) => {
-                self.expect();
-                self.close(false);
-                util::thread("open", move || util::reveal(&p));
-            }
+            Act::Reveal(p) => self.browse(p, true),
+            Act::BrowsePath(p) => self.browse(p, false),
             Act::Copy(t) => {
                 if self.copy(&t) {
                     self.close(true);
@@ -456,7 +466,7 @@ impl App {
         let front = w.iter().position(|h| *h == self.st.active);
         let away = front.is_some_and(|i| self.st.wins.iter().any(|x| x.hwnd == w[i] && x.minimized));
         let Some(first) = w.first().copied() else {
-            return self.launch(id.to_string(), false);
+            return self.launch(id.to_string(), false, false);
         };
         match front.filter(|_| !away) {
             Some(i) if w.len() == 1 => {
@@ -482,18 +492,42 @@ impl App {
         // On whatever screen it is.
         let all: Vec<isize> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.hwnd).collect();
         let Some(w) = smooth_core::tasks::to_show(&all, self.st.active) else {
-            return self.launch(id.to_string(), false);
+            return self.launch(id.to_string(), false, false);
         };
         self.close(false);
         self.poke(id, Poke::Hop(STEP));
         wins::activate(w);
     }
-    fn launch(&mut self, id: String, admin: bool) {
+    fn browse(&mut self, path: String, reveal: bool) {
+        self.expect();
+        self.close(false);
+        let manager = self.st.file_manager().cloned();
+        let link = self.link.clone();
+        util::thread("browse", move || {
+            let select = if reveal {
+                true
+            } else if let Ok(m) = std::fs::metadata(&path) {
+                // A pasted executable must only be selected, never launched.
+                !m.is_dir()
+            } else {
+                return link.send(jobs::Msg::BrowseError);
+            };
+            if !arke::navigate(manager.as_ref(), &path, select) {
+                link.send(jobs::Msg::BrowseError);
+            }
+        });
+    }
+
+    fn launch(&mut self, id: String, admin: bool, new_window: bool) {
         self.expect();
         self.close(false);
         self.starts(&id);
+        let manager = self.st.file_manager().cloned();
+        let target = self.st.app(&id).map(|a| a.target.clone()).unwrap_or_default();
         util::thread("launch", move || {
-            apps::launch(&id, admin);
+            if admin || !manager.is_some_and(|a| a.launch(&id, &target, new_window)) {
+                apps::launch(&id, admin);
+            }
         });
     }
     fn timer(&mut self, secs: i64, focus: bool) {

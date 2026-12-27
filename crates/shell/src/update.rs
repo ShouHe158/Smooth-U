@@ -14,6 +14,18 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS};
 
+/// Upstream releases do not contain this build's changes. Even an imported
+/// configuration with updates enabled must never fetch or install one.
+pub(crate) const ENABLED: bool = false;
+
+pub(crate) fn disabled_text() -> &'static str {
+    match smooth_core::i18n::language_code() {
+        "zh-cn" => "本地定制版已关闭上游更新，升级需手动安装新版定制包。",
+        "zh-tw" => "本機自訂版已關閉上游更新，升級需手動安裝新版自訂套件。",
+        _ => "Upstream updates are disabled. Install a newer custom build manually.",
+    }
+}
+
 /// What came of looking for a new version.
 pub enum Answer {
     Newest(Release),
@@ -41,6 +53,9 @@ pub fn clean() {
     clean_beside(&exe());
 }
 pub fn clean_beside(exe: &Path) {
+    if !ENABLED {
+        return;
+    }
     for f in [new(exe), old(exe)] {
         let _ = std::fs::remove_file(f);
     }
@@ -54,6 +69,10 @@ fn gh(args: &[&str]) -> Option<Vec<u8>> {
 }
 
 pub fn look(link: &Link) {
+    if !ENABLED {
+        link.send(Msg::Release(Answer::Nothing));
+        return;
+    }
     let link = link.clone();
     thread("update", move || {
         let path = format!("repos/{REPO}/releases/latest");
@@ -70,6 +89,10 @@ pub fn look(link: &Link) {
 
 /// Fetch it and put it in place. When that has worked, this program only has to end.
 pub fn fetch(link: &Link, r: Release) {
+    if !ENABLED {
+        link.send(Msg::Updated(Err(disabled_text().into())));
+        return;
+    }
     let link = link.clone();
     thread("update", move || {
         let done = bytes(&link, &r).and_then(|b| replace(&exe(), &b, &r));
@@ -159,6 +182,9 @@ fn wait(p: &mut Child, time: Duration) -> Option<bool> {
 /// The old program, started under its new name: wait for the running copy to end, start the new one,
 /// and take its place again if it ends badly or never gets anywhere.
 pub fn hand_over(pid: u32, version: &str, args: &[String]) {
+    if !ENABLED {
+        return;
+    }
     if !guard::ended(pid, Duration::from_secs(20)) {
         smooth_platform::wins::end(pid);
     }
@@ -194,6 +220,17 @@ pub fn hand_over(pid: u32, version: &str, args: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn custom_build_refuses_upstream_checks_and_downloads() {
+        const _: () = assert!(!ENABLED);
+        let (link, messages) = Link::new(0);
+        look(&link);
+        assert!(matches!(messages.try_recv(), Ok(Msg::Release(Answer::Nothing))));
+        let release = Release { version: release::Version(9, 9, 9), notes: vec![], url: String::new(), api: String::new(), size: 0, sum: String::new(), page: String::new() };
+        fetch(&link, release);
+        assert!(matches!(messages.try_recv(), Ok(Msg::Updated(Err(why))) if why == disabled_text()));
+    }
+
     #[test]
     fn names_of_the_files() {
         let exe = Path::new(r"C:\Some.folder\smooth.exe");

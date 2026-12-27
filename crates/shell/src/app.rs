@@ -167,10 +167,18 @@ impl Services {
 #[derive(Clone, Copy, Default)]
 pub struct Run {
     pub logon: bool,
+    /// Interactive preview. Leave the Windows shell in charge for this whole process.
+    pub trial: bool,
     /// Never take the keyboard; for automatic checks.
     pub hands_off: bool,
     /// Only on these screens: the first is bit 0. None of them means whatever the settings say.
     pub screens: u32,
+}
+
+impl Run {
+    pub fn controls_shell(self) -> bool {
+        !self.trial && !self.hands_off
+    }
 }
 
 pub struct App {
@@ -275,19 +283,21 @@ impl App {
         let _ = std::fs::create_dir_all(util::data_dir());
         let cfg = Config::load(&file("config.toml"));
         let look = util::system_look();
-        win::register()?;
+        win::register(!run.trial)?;
         let host = win::host()?;
         let (link, rx) = Link::new(host);
         let gfx = Gfx::new()?;
         gfx.shared.set_family(&cfg.look.font);
         let mut st = State::new(cfg, look);
+        st.trial = run.trial;
+        st.arke = os::arke::Arke::detect();
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
         st.battery = power::battery();
-        st.claude_ready = crate::install::claude_ready();
+        st.claude_ready = st.cfg.ai.claude && crate::install::claude_ready();
         let to = Services {
             language: os::language::start(link.post(Msg::Language)),
             audio: audio::start(link.post(Msg::Sound)),
@@ -386,9 +396,12 @@ impl App {
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
-        a.arrived();
+        if !run.trial {
+            a.arrived();
+        }
         if !a.st.cfg.general.welcomed && !run.hands_off {
-            a.open(What::Welcome(0), None, None);
+            // A preview must not offer takeover or logon options, or complete the real wizard.
+            a.open(if run.trial { What::Settings(Page::General) } else { What::Welcome(0) }, None, None);
         }
         Ok(a)
     }
@@ -644,7 +657,11 @@ impl App {
                 self.look_around();
                 self.after(Tick::Look, 2000);
             }
-            Tick::Cover => taskbar::cover_again(),
+            Tick::Cover => {
+                if self.run.controls_shell() {
+                    taskbar::cover_again();
+                }
+            }
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
                 if self.soft {
@@ -832,14 +849,17 @@ impl App {
             }
             Ev::Explorer => {
                 // A new taskbar knows nothing about the old one, nor about our strips.
-                if !self.run.hands_off {
+                if self.run.controls_shell() {
                     taskbar::cover_again();
+                    self.after(Tick::Cover, 1500);
                 }
                 for s in &mut self.screens {
                     s.forget_strip();
                 }
                 self.reserve();
-                self.after(Tick::Cover, 1500);
+                if self.run.trial {
+                    self.after(Tick::Display, 400);
+                }
             }
             Ev::Strip => {
                 for s in &mut self.screens {
@@ -878,7 +898,7 @@ impl App {
             self.activated();
             for s in &self.screens {
                 // A tray app's own popup must be free to appear over Quick settings.
-                if !self.tray_menu.as_ref().is_some_and(|menu| menu.input == s.input) {
+                if self.tray_menu.as_ref().is_none_or(|menu| menu.input != s.input) {
                     s.raise();
                 }
             }
@@ -1065,7 +1085,7 @@ impl App {
                 }
             }
             Msg::Windows(wins::Change::Taskbar) => {
-                if !self.run.hands_off {
+                if self.run.controls_shell() {
                     taskbar::cover();
                     self.after(Tick::Cover, 300);
                 }
@@ -1115,6 +1135,7 @@ impl App {
                 self.dirty |= topic::APPS | topic::SEARCH;
             }
             Msg::BinError(e) => self.say(tr("Empty Recycle Bin"), &e),
+            Msg::BrowseError => self.say(tr("That did not work"), tr("Open file location")),
             Msg::AppsChanged => {
                 self.apps_changed(1200);
             }
@@ -1140,7 +1161,7 @@ impl App {
                 self.say(&tr("{} is uninstalled").replace("{}", &name), "");
             }
             Msg::Pins(v) => {
-                st.taskbar_pins = v.iter().map(|p| p.id.clone()).collect();
+                st.arke = os::arke::Arke::detect();
                 st.shortcuts = v;
                 self.mend_pins();
                 self.windows();
@@ -1292,7 +1313,15 @@ impl App {
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
-        let all = util::monitors();
+        let mut all = util::monitors();
+        // Keep the preview above the native bar without requesting any space from Explorer.
+        if self.run.trial {
+            for m in &mut all {
+                if let Some((x, y, right, bottom)) = taskbar::work_area(m.id).filter(|&(x, y, r, b)| x < r && y < b) {
+                    (m.x, m.y, m.w, m.h) = (x, y, right - x, bottom - y);
+                }
+            }
+        }
         match self.run.screens {
             0 if self.st.cfg.bar.all_screens => all,
             0 => all.into_iter().take(1).collect(),
@@ -1359,7 +1388,7 @@ impl App {
         } else {
             self.after(Tick::Display, 2000);
             self.failed += 1;
-            if self.failed == GIVE_BACK && !self.run.hands_off {
+            if self.failed == GIVE_BACK && self.run.controls_shell() {
                 // Nothing to show, so nobody should have to do without the real one.
                 keys::stop();
                 tray::stop();
@@ -1380,11 +1409,11 @@ impl App {
     }
     fn take_keys(&self) {
         let g = &self.st.cfg.general;
-        let on = !self.run.hands_off && !self.game;
-        let win_only = !self.run.hands_off && self.game && g.win_key;
+        let on = self.run.controls_shell() && !self.game;
+        let win_only = self.run.controls_shell() && self.game && g.win_key;
         keys::WIN_ONLY.store(win_only, Relaxed);
         keys::WIN.store(on && g.win_key, Relaxed);
-        let alt_tab = !self.run.hands_off && g.alt_tab;
+        let alt_tab = self.run.controls_shell() && g.alt_tab;
         keys::ALT_TAB.store(alt_tab, Relaxed);
         keys::VOLUME.store(on && g.media_keys, Relaxed);
         // The list of Windows does the job when ours has nothing to show.
@@ -1401,7 +1430,7 @@ impl App {
     pub fn take_over(&mut self) {
         self.take_keys();
         let g = &self.st.cfg.general;
-        let on = !self.run.hands_off;
+        let on = self.run.controls_shell();
         if on && g.replace_taskbar {
             taskbar::hide();
             self.after(Tick::Cover, 500);
@@ -1419,7 +1448,7 @@ impl App {
     fn reserve(&mut self) {
         let c = &self.st.cfg;
         wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
-        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.hands_off;
+        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && self.run.controls_shell();
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
@@ -1456,7 +1485,13 @@ impl App {
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps);
         let (bar, start) = (st.cfg.bar.pins.as_deref().map(mend), st.cfg.bar.start_pins.as_deref().map(mend));
-        st.taskbar_pins = mend(&st.taskbar_pins);
+        // Always start from the original Windows list, so disabling Arke restores it.
+        let inherited: Vec<_> = st.shortcuts.iter().map(|p| p.id.clone()).collect();
+        let mut pins = mend(&inherited);
+        if let Some(arke) = st.file_manager() {
+            arke.inherited_pins(&mut pins, &apps);
+        }
+        st.taskbar_pins = pins;
         self.set(|c| (c.bar.pins, c.bar.start_pins) = (bar, start));
     }
 
@@ -1475,6 +1510,10 @@ impl App {
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mut owner = HashMap::new();
         for w in &list {
+            if let Some(id) = st.file_manager().and_then(|a| a.window_id(&w.aumid, &w.exe, &apps)) {
+                owner.insert(w.hwnd, id.to_owned());
+                continue;
+            }
             let own = smooth_core::tasks::own_shortcut(&w.aumid, &st.shortcuts, &apps).map(str::to_string);
             let app = || smooth_core::tasks::match_app(&w.aumid, &w.exe, &apps).map(|i| st.apps[i].id.clone());
             let id = own.or_else(app).unwrap_or_else(|| {
@@ -1658,6 +1697,9 @@ impl App {
     /// How far the pointer is from the edge the bar is at, if it is on that screen.
     pub fn depth(&self, s: &Overlay) -> Option<i32> {
         let (x, y) = self.pointer();
+        if self.run.trial && (!(s.m.x..s.m.x + s.m.w).contains(&x) || !(s.m.y..s.m.y + s.m.h).contains(&y)) {
+            return None;
+        }
         (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y })
     }
     /// Where along the bar the pointer is, if it is on that screen.
@@ -1915,10 +1957,10 @@ impl App {
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
-                if *page == Page::General {
+                if *page == Page::General && !self.run.trial {
                     self.st.autostart = crate::install::autostart();
                 }
-                self.st.claude_ready = crate::install::claude_ready();
+                self.st.claude_ready = self.st.cfg.ai.claude && crate::install::claude_ready();
             }
             _ => {}
         }
@@ -2242,7 +2284,7 @@ impl App {
         }
     }
     pub fn look_for_update(&mut self) {
-        if !self.st.update.busy() {
+        if !self.run.trial && !self.st.update.busy() {
             self.st.update.stage = Stage::Looking;
             self.dirty |= topic::UPDATE;
             crate::update::look(&self.link);
@@ -2367,6 +2409,12 @@ impl App {
             self.st.github.clear();
             self.later(Tick::Github, 0);
         }
+        if was.general.prefer_arke != now.general.prefer_arke {
+            self.st.arke = os::arke::Arke::detect();
+            self.mend_pins();
+            self.windows();
+            crate::search::pins_changed(&mut self.st);
+        }
         if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();
         }
@@ -2418,7 +2466,7 @@ impl App {
         keys::stop();
         tray::stop();
         self.screens.clear();
-        if !self.run.hands_off {
+        if self.run.controls_shell() {
             taskbar::give_back(Duration::from_secs(2));
         }
     }
@@ -2470,6 +2518,18 @@ fn active_levels(listening: bool, playing: bool, incoming: [f32; os::audio::BAND
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_keeps_native_shell_without_disabling_interactive_input() {
+        let regular = Run::default();
+        let trial = Run { trial: true, ..regular };
+        assert!(regular.controls_shell());
+        assert!(Run { logon: true, ..regular }.controls_shell());
+        assert!(!trial.controls_shell());
+        assert!(!trial.hands_off);
+        assert!(!Run { hands_off: true, ..regular }.controls_shell());
+        assert!(!Run { hands_off: true, ..trial }.controls_shell());
+    }
 
     #[test]
     fn step_aside_survives_native_start_menu_until_focus_leaves() {

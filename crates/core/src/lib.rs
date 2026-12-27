@@ -25,4 +25,4 @@ pub mod usage;
 pub use smooth_shapes::{color, geom, rect, Rect};
 
 /// The one place the product name lives.
-pub const APP: &str = "Smooth U";
+pub const APP: &str = "Smooth U Arke";

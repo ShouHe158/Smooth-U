@@ -25,11 +25,16 @@ pub fn draw(ui: &mut Ui, step: u8) {
             a.cut_top(6.0);
             let h = ui.para(tr("A floating bar instead of the taskbar, and one pill in the middle that turns into whatever you need: music, search, notes, a timer."), a, 14.0, c.dim);
             a.cut_top(h + 20.0);
-            for (gl, t) in [
-                (g::KEYBOARD, tr("The Windows key opens Start and search")),
-                (g::SHIELD, tr("No account, no tracking, everything stays on this PC")),
-                (g::RESTART, tr("Quit at any time and your taskbar comes back")),
-            ] {
+            let keys = if st.cfg.general.win_key {
+                tr("The Windows key opens Start and search")
+            } else {
+                match smooth_core::i18n::language_code() {
+                    "zh-cn" => "保留系统 Win 键和 Arke 的 Win+E 快捷键",
+                    "zh-tw" => "保留系統 Win 鍵和 Arke 的 Win+E 快速鍵",
+                    _ => "Windows and Arke keep their usual Win and Win+E shortcuts",
+                }
+            };
+            for (gl, t) in [(g::KEYBOARD, keys), (g::SHIELD, tr("No account, no tracking, everything stays on this PC")), (g::RESTART, tr("Quit at any time and your taskbar comes back"))] {
                 let mut r = a.cut_top(30.0);
                 ui.p.icon(gl, r.cut_left(20.0), 15.0, c.accent);
                 r.cut_left(12.0);

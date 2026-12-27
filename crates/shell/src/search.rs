@@ -103,11 +103,65 @@ pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
     h
 }
 
+/// Even a partial or unsupported path must stay out of web searches and the file index.
+pub(super) fn path_input(query: &str) -> bool {
+    let s = query.trim().trim_start_matches(['"', '\'', '“', '‘']);
+    if let [drive, b':', rest @ ..] = s.as_bytes() {
+        // A single-letter URI scheme (x://...) is not a drive.
+        return drive.is_ascii_alphabetic() && (rest.is_empty() || rest.starts_with(b"\\") || rest.starts_with(b"/") && !rest.starts_with(b"//"));
+    }
+    s.starts_with('\\') || s.starts_with("//")
+}
+
+fn device_name(part: &str) -> bool {
+    // Windows also treats device names with an extension as devices, e.g. NUL.txt.
+    let stem = part.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || matches!(stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT")), Some("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+}
+
+/// Lexical only. A file icon or thumbnail would access the share while the user was still typing.
+fn path_hit(q: &str) -> Option<Hit> {
+    let path = match q.chars().next()? {
+        '"' => q.strip_prefix('"')?.strip_suffix('"')?,
+        '\'' => q.strip_prefix('\'')?.strip_suffix('\'')?,
+        '“' => q.strip_prefix('“')?.strip_suffix('”')?,
+        '‘' => q.strip_prefix('‘')?.strip_suffix('’')?,
+        _ => q,
+    };
+    let body = if let Some(unc) = path.strip_prefix(r"\\").or_else(|| path.strip_prefix("//")) {
+        let mut parts = unc.split(['\\', '/']);
+        let (server, share) = (parts.next()?, parts.next()?);
+        if [server, share].iter().any(|s| s.trim_matches([' ', '.']).is_empty()) || matches!(share.to_ascii_uppercase().as_str(), "PIPE" | "MAILSLOT" | "IPC$") {
+            return None;
+        }
+        unc
+    } else if matches!(path.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic()) {
+        &path[3..]
+    } else {
+        return None;
+    };
+    if body.contains(['<', '>', ':', '"', '|', '?', '*']) || body.chars().any(char::is_control) || body.split(['\\', '/']).any(device_name) {
+        return None;
+    }
+    // Reject a program followed by arguments. A quoted path must already have ended at its closing quote.
+    let program = |word: &str| word.rsplit_once('.').is_some_and(|(_, ext)| matches!(ext.to_ascii_lowercase().as_str(), "exe" | "cmd" | "com" | "bat" | "ps1"));
+    if q == path && body.split_whitespace().rev().skip(1).any(program) {
+        return None;
+    }
+    let mut h = hit(path, "", IconRef::Glyph(g::FOLDER), tr("Open file location"), Act::BrowsePath(path.into()), 1000);
+    h.more.push((g::COPY, tr("Copy the path"), Act::Copy(path.into())));
+    Some(h)
+}
+
 /// Everything that can be answered at once. Files arrive later, from `file_hit`.
 pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let q = query.trim();
     if q.is_empty() {
         return vec![];
+    }
+    if path_input(q) {
+        return path_hit(q).into_iter().collect();
     }
     let mut v = vec![];
     if let Some(x) = calc::eval(q, smooth_platform::util::decimal_comma()) {
@@ -178,7 +232,7 @@ pub fn sort(v: &mut [Hit]) {
 /// Recompute search results after the app list changed, keeping file hits that arrived earlier.
 pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
     let mut v = results(st, query);
-    if !v.is_empty() {
+    if !v.is_empty() && !path_input(query) {
         v.extend(previous.iter().filter(|h| matches!(h.icon, IconRef::File(_))).cloned());
         sort(&mut v);
     }
@@ -193,6 +247,65 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         st.apps = ["Notepad", "Notion", "Steam", "Calculator"].iter().map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.to_string(), ..Default::default() }).collect();
         st
+    }
+    #[test]
+    fn pasted_paths_only_offer_browsing_and_copying() {
+        let mut st = state();
+        st.cfg.search.files = false;
+        let old = file_hit(&smooth_platform::files::Hit { name: "old.txt".into(), path: r"C:\old.txt".into(), folder: false });
+        for (q, expected) in [
+            (r"D:\", r"D:\"),
+            (r#"  "d:\项目 A\说明 文档.txt"  "#, r"d:\项目 A\说明 文档.txt"),
+            (r"'E:\Program Files\app.exe'", r"E:\Program Files\app.exe"),
+            (r"“\\服务器\共享 资料\新项目”", r"\\服务器\共享 资料\新项目"),
+            (r"\\nas\share", r"\\nas\share"),
+            (r"\\192.0.2.3\Folder\用户's 文件.lnk", r"\\192.0.2.3\Folder\用户's 文件.lnk"),
+            ("//nas/共享/abc", "//nas/共享/abc"),
+            ("c:/Users/中文/报告.pdf", "c:/Users/中文/报告.pdf"),
+        ] {
+            assert!(path_input(q), "{q}");
+            for hits in [results(&st, q), refresh(&st, q, std::slice::from_ref(&old))] {
+                assert_eq!(hits.len(), 1, "{q}");
+                assert!(matches!(hits[0].icon, IconRef::Glyph(_)));
+                assert!(matches!(&hits[0].act, Act::BrowsePath(p) if p == expected), "{q}");
+                assert!(matches!(hits[0].more.as_slice(), [(_, _, Act::Copy(p))] if p == expected), "{q}");
+            }
+        }
+    }
+    #[test]
+    fn incomplete_and_device_paths_never_become_web_searches() {
+        let st = state();
+        for q in [
+            "D:",
+            r#"“D:\临时文件"#,
+            r#""C:\Users\me"#,
+            r#" "C:\Run.exe" /arg "#,
+            r"C:\Program Files\Run.exe --help",
+            r"\\",
+            r"\\nas\",
+            r"\\.\PhysicalDrive0",
+            r"\\?\UNC\host\share",
+            r"\??\C:\private",
+            r"\\nas\pipe\name",
+            r"\\nas\IPC$",
+            r"C:\nul.txt",
+            r"D:\private\Com1",
+            r"D:\private\LPT².txt",
+            r"D:\private\a.txt:stream",
+            r"D:\abc*",
+            "D:\\a\nD:\\b",
+        ] {
+            assert!(path_input(q), "{q}");
+            assert!(results(&st, q).is_empty(), "{q}");
+        }
+    }
+    #[test]
+    fn path_detection_leaves_protocols_and_search_commands_alone() {
+        let st = state();
+        for q in ["https://example.org", "x://host", "file:///C:/notes", "shell:Downloads", "ms-settings:display", "gh windows", "timer 10", "cmd /c dir", "example.com"] {
+            assert!(!path_input(q), "{q}");
+            assert!(results(&st, q).iter().all(|h| !matches!(h.act, Act::BrowsePath(_))), "{q}");
+        }
     }
     #[test]
     fn empty_bin_is_only_for_the_shell_folder() {
@@ -266,7 +379,7 @@ mod tests {
         assert!(missing.is_empty(), "{missing:?}");
     }
     #[test]
-    fn the_web_is_always_an_option() {
+    fn the_web_is_an_option_for_regular_queries() {
         assert!(results(&state(), "zzzz").iter().any(|h| matches!(&h.act, Act::Url(u) if u.contains("zzzz"))));
     }
     #[test]

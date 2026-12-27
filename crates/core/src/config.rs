@@ -154,6 +154,8 @@ pub struct General {
     pub name: String,
     pub size: Size,
     pub replace_taskbar: bool,
+    /// Use Arke for file navigation when the desktop installation is available.
+    pub prefer_arke: bool,
     pub win_key: bool,
     pub alt_tab: bool,
     pub media_keys: bool,
@@ -287,7 +289,7 @@ pub struct Games {
     pub exes: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Feeds {
     pub github: String,
@@ -320,14 +322,15 @@ impl Default for General {
             name: String::new(),
             size: Size::Normal,
             replace_taskbar: true,
-            win_key: true,
-            alt_tab: true,
-            media_keys: true,
-            clips_key: true,
+            prefer_arke: true,
+            win_key: false,
+            alt_tab: false,
+            media_keys: false,
+            clips_key: false,
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
-            updates: true,
+            updates: false,
         }
     }
 }
@@ -426,7 +429,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai, ShowDesktop],
+            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, ShowDesktop],
             input_language: true,
             shadow: BarShadow::default(),
             positions: BTreeMap::new(),
@@ -453,7 +456,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { online_covers: false, media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { online_covers: false, media: true, timer: true, stash: true, todo: true, notifications: false, calendar: true, focus_minutes: 25 }
     }
 }
 impl Default for WeatherCfg {
@@ -468,7 +471,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: false, codes: false, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
     }
 }
 impl Default for Games {
@@ -476,15 +479,9 @@ impl Default for Games {
         Self { step_aside: true, exes: vec![] }
     }
 }
-impl Default for Feeds {
-    fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true }
-    }
-}
-
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self { t3: false, claude: false, codex: false, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
     }
 }
 impl Ai {
@@ -662,6 +659,17 @@ mod tests {
         assert!(!saved.bar.magnify);
     }
 
+    #[test]
+    fn arke_profile_leaves_hotkeys_and_clipboard_with_their_owners() {
+        let c = Config::default();
+        let g = &c.general;
+        assert!(g.prefer_arke);
+        assert!(!(g.win_key || g.alt_tab || g.media_keys || g.clips_key || g.updates || c.feeds.clipboard));
+        assert!(!c.reads_notifications() && !c.ai.codex && !c.ai.t3 && !c.ai.claude);
+        let changed = Config::parse("[general]\nprefer_arke = false\nwin_key = true");
+        assert!(!changed.general.prefer_arke && changed.general.win_key);
+        assert_eq!(changed, Config::parse(&toml::to_string(&changed).unwrap()));
+    }
     #[test]
     fn round_trip() {
         let mut c = Config::default();

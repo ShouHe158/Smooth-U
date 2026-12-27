@@ -1,4 +1,10 @@
-# Smooth U
+# Smooth U Arke · 本地定制版
+
+基于 Walifun/Smooth-U 0.6.0，适配 Arke 的文件定位、目录打开和任务栏图标。请先阅读[试用和恢复说明](docs/Arke.md)。运行 `先试用.cmd` 可同时保留 Windows 任务栏和 Argus 监控。直接启动程序默认会隐藏原生任务栏。
+
+以下是上游说明。上游发布页和安装命令只提供原版，定制版请使用本地构建包。
+
+## Smooth U
 
 **Windows 11 x64 上的悬浮任务栏与开始菜单**　·　[下载最新版](https://github.com/Walifun/Smooth-U/releases/latest)　·　[中文使用指南](docs/zh-CN.md)　·　[English](docs/en.md)　·　[更新日志](CHANGELOG.md)
 

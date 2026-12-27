@@ -29,8 +29,9 @@ use std::time::{Duration, Instant};
 use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
 use windows::Win32::UI::HiDpi::*;
 
-const HELP: &str = "Smooth U.exe [option]
+const HELP: &str = "Smooth U Arke.exe [option]
   (nothing)     start, or open the settings of the running copy
+  --try         preview beside the Windows taskbar, without taking over shortcuts or the tray
   --quit        end the running copy
   --restore     bring the Windows taskbar back
   --install     copy to your programs, with a shortcut
@@ -57,7 +58,7 @@ fn main() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     smooth_core::i18n::set_language(util::system_look().language);
     match first {
-        "" | "--logon" => run(first == "--logon"),
+        "" | "--logon" | "--try" => run(first),
         "--render" => {
             if let Err(e) = render::run(&args[1..]) {
                 eprintln!("{e}");
@@ -76,7 +77,7 @@ fn main() {
         }
         "--install" => end(install::install()),
         "--uninstall" => end(install::uninstall()),
-        "--claude-statusline" => install::claude_line(),
+        "--arke-statusline" | "--claude-statusline" => install::claude_line(),
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "/?" => println!("{HELP}"),
         other => {
@@ -86,7 +87,8 @@ fn main() {
     }
 }
 
-fn run(logon: bool) {
+fn run(option: &str) {
+    let logon = option == "--logon";
     let since = Instant::now();
     while !guard::alone() {
         if logon {
@@ -101,8 +103,8 @@ fn run(logon: bool) {
     }
     let var = |k: &str| std::env::var(k).ok();
     let screens = var("SMOOTH_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
-    let how = app::Run { logon, hands_off: var("SMOOTH_TEST").is_some(), screens };
-    if !how.hands_off {
+    let how = app::Run { logon, trial: option == "--try", hands_off: var("SMOOTH_TEST").is_some(), screens };
+    if how.controls_shell() {
         // A copy that did not end properly may have left the taskbar hidden.
         taskbar::give_back(PATIENCE);
         guard::start();
@@ -113,16 +115,16 @@ fn run(logon: bool) {
         let _ = std::fs::write(util::data_dir().join("crash.txt"), text);
         before(p);
     }));
-    match std::panic::catch_unwind(|| app::start(how)) {
+    let result = std::panic::catch_unwind(|| app::start(how));
+    if !how.trial && !matches!(result, Ok(Ok(()))) {
+        taskbar::give_back(PATIENCE);
+    }
+    match result {
         Ok(Ok(())) => {}
         Ok(Err(e)) => {
-            taskbar::give_back(PATIENCE);
             install::failed(&e);
             std::process::exit(1);
         }
-        Err(_) => {
-            taskbar::give_back(PATIENCE);
-            std::process::exit(guard::PANIC as i32);
-        }
+        Err(_) => std::process::exit(guard::PANIC as i32),
     }
 }
