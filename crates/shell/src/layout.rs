@@ -259,12 +259,55 @@ mod tests {
             st.set_track(None);
             assert!(st.copy_visible() && !st.music_visible());
             assert_eq!(islands(&st, &sh, &mut ctx, None), active);
-            st.cfg.bar.idle_clipboard = false;
+            st.cfg.bar.show_recent_copy = false;
             assert_eq!(islands(&st, &sh, &mut ctx, None), idle);
             assert_eq!(st.cfg.bar.order, [Apps, Music, Status]);
             assert_eq!(st.cfg.bar.positions, positions);
         }
     }
+    #[test]
+    fn music_and_copy_switches_obey_privacy_and_never_show_two_slots() {
+        let sh = shared();
+        for music in [false, true] {
+            for copy in [false, true] {
+                for history in [false, true] {
+                    let (mut ctx, mut st) = screen(1920., 1080.);
+                    st.cfg.bar.show_music = music;
+                    st.cfg.bar.show_recent_copy = copy;
+                    st.cfg.feeds.clipboard = history;
+                    st.cfg.repair();
+                    let track = smooth_platform::media::Track {
+                        app: "Player".into(),
+                        desktop: None,
+                        desktop_target: None,
+                        title: "Example".into(),
+                        artist: String::new(),
+                        cover: None,
+                        playing: true,
+                        rate: 1.0,
+                        position: 0.,
+                        duration: 0.,
+                        timeline_valid: false,
+                        at: std::time::Instant::now(),
+                        can_next: true,
+                        can_prev: true,
+                        can_seek: false,
+                        sources: 1,
+                    };
+                    for playing in [None, Some(true), Some(false), None] {
+                        st.set_track(playing.map(|playing| smooth_platform::media::Track { playing, ..track.clone() }));
+                        let active = music && playing.is_some();
+                        let preview = copy && history && !active;
+                        assert_eq!(st.music_visible(), active);
+                        assert_eq!(st.copy_visible(), preview);
+                        let slots = islands(&st, &sh, &mut ctx, None).into_iter().filter(|(i, _)| *i == Island::Music).count();
+                        assert_eq!(slots, usize::from(active || preview));
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn tray_only_takes_space_for_visible_pins() {
         let sh = shared();

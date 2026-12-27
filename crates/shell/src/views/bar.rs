@@ -635,11 +635,7 @@ fn copy_label(st: &State) -> (char, String) {
 
 fn copy_slot(ui: &mut Ui, mut r: Rect) {
     let (icon, text) = copy_label(ui.st);
-    let caption = match smooth_core::i18n::language_code() {
-        "zh-cn" => "最近复制",
-        "zh-tw" => "最近複製",
-        _ => "Last copied",
-    };
+    let caption = super::settings::last_copy_name();
     r.cut_left(6.);
     let badge = r.cut_left(30.).center(30., 30.);
     ui.p.fill(badge, 11., ui.c.accent.alpha(0.15));
@@ -939,6 +935,8 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         st.cfg.feeds.clipboard = true;
         st.recent_copy = Some((1, CopyLabel::Text("example".into())));
+        st.cfg.bar.show_music = false;
+        st.cfg.repair();
         assert!(st.copy_visible());
         assert_eq!(detail(&st, Island::Music), "example");
         assert!(matches!(whole(&st, Island::Music), Some((_, Act::Toggle(What::Clips)))));

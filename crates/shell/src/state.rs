@@ -647,12 +647,8 @@ impl State {
         self.cfg.bar.show_music && self.track.as_ref().is_some_and(|t| t.playing || self.music_started)
     }
 
-    pub fn copy_enabled(&self) -> bool {
-        self.cfg.bar.show_music && self.cfg.bar.idle_clipboard && self.cfg.feeds.clipboard
-    }
-
     pub fn copy_visible(&self) -> bool {
-        self.copy_enabled() && !self.music_visible()
+        self.cfg.copy_preview_enabled() && !self.music_visible()
     }
 
     pub fn pill(&self) -> Pill {

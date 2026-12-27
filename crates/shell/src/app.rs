@@ -385,7 +385,7 @@ impl App {
         // take_over reserves space after asking Explorer to hide its bar. Reserving it
         // in build would queue a strip helper per screen ahead of that request.
         a.take_over();
-        if a.st.copy_enabled() && !run.hands_off {
+        if a.st.cfg.copy_preview_enabled() && !run.hands_off {
             let _ = a.to.clips.send(jobs::ClipRequest { history: false, preview: true });
         }
         // Everything else arrives while the bar is already there.
@@ -813,7 +813,7 @@ impl App {
             Ev::Shell(code, h) => self.shell(code, h),
             Ev::Clipboard => {
                 if self.st.cfg.feeds.clipboard {
-                    let preview = self.st.copy_enabled();
+                    let preview = self.st.cfg.copy_preview_enabled();
                     if preview && self.st.recent_copy.as_ref().is_some_and(|(seq, _)| *seq != os::clipboard::sequence()) {
                         self.st.recent_copy = None;
                         self.dirty |= topic::LISTS;
@@ -1149,7 +1149,7 @@ impl App {
             }
             Msg::Copied(c) => self.copied(c),
             Msg::CopyPreview(seq, label) => {
-                if st.copy_enabled() && seq != 0 && seq == os::clipboard::sequence() {
+                if st.cfg.copy_preview_enabled() && seq != 0 && seq == os::clipboard::sequence() {
                     st.recent_copy = Some((seq, label));
                     self.dirty |= topic::LISTS;
                 }
@@ -2435,9 +2435,9 @@ impl App {
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();
         }
-        if !self.st.copy_enabled() {
+        if !now.copy_preview_enabled() {
             self.st.recent_copy = None;
-        } else if (!was.bar.show_music || !was.bar.idle_clipboard || !was.feeds.clipboard) && !self.run.hands_off {
+        } else if !was.copy_preview_enabled() && !self.run.hands_off {
             let _ = self.to.clips.send(jobs::ClipRequest { history: false, preview: true });
         }
         if was.weather.town != now.weather.town {

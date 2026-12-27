@@ -194,8 +194,8 @@ pub struct Bar {
     /// Older configurations always contained a pill in the order. Only show it by explicit choice.
     pub show_pill: bool,
     pub show_music: bool,
-    /// Reuse the music slot while idle, only when clipboard history is enabled.
-    pub idle_clipboard: bool,
+    /// Shares one layout position with music, but can also be used on its own.
+    pub show_recent_copy: bool,
     /// Percentage of the row's unused space to put before each island.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub positions: BTreeMap<Island, u8>,
@@ -439,7 +439,7 @@ impl Default for Bar {
             order: vec![Disk, Memory, Cpu, Status, Music, Apps, ShowDesktop],
             show_pill: false,
             show_music: true,
-            idle_clipboard: true,
+            show_recent_copy: true,
             input_language: true,
             shadow: BarShadow::default(),
             positions: BTreeMap::new(),
@@ -536,8 +536,18 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
         };
+        // Before 0.6.10, disabling Music hid both widgets, even if
+        // idle_clipboard was still true. Do not reveal a preview on upgrade.
+        if let Some(bar) = t.get("bar").and_then(toml::Value::as_table) {
+            if !bar.contains_key("show_recent_copy") {
+                c.bar.show_recent_copy = c.bar.show_music && bar.get("idle_clipboard").is_none_or(|v| v.as_bool() == Some(true));
+            }
+        }
         c.repair();
         c
+    }
+    pub fn copy_preview_enabled(&self) -> bool {
+        self.bar.show_recent_copy && self.feeds.clipboard
     }
     /// Does anything need the notifications of other programs? If not, nobody reads them.
     pub fn reads_notifications(&self) -> bool {
@@ -551,14 +561,15 @@ impl Config {
         if crate::i18n::find(&self.general.language).is_none() {
             self.general.language = crate::i18n::AUTO.into();
         }
+        let shared_slot = self.bar.show_music || self.copy_preview_enabled();
         let mut seen = std::collections::HashSet::new();
-        self.bar.order.retain(|i| (self.bar.show_pill || *i != Island::Pill) && (self.bar.show_music || *i != Island::Music) && seen.insert(*i));
+        self.bar.order.retain(|i| (self.bar.show_pill || *i != Island::Pill) && (shared_slot || *i != Island::Music) && seen.insert(*i));
         for (must, at) in [(Island::Status, 0), (Island::Apps, usize::MAX)] {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
-        for (island, enabled) in [(Island::Pill, self.bar.show_pill), (Island::Music, self.bar.show_music)] {
+        for (island, enabled) in [(Island::Pill, self.bar.show_pill), (Island::Music, shared_slot)] {
             if enabled && !self.bar.order.contains(&island) {
                 let at = self.bar.order.iter().position(|i| *i == Island::Apps).unwrap_or(self.bar.order.len() / 2);
                 self.bar.order.insert(at, island);
@@ -781,6 +792,54 @@ mod tests {
         c.repair();
         assert_eq!(c.bar.order, [Music, Status, Apps]);
     }
+    #[test]
+    fn legacy_music_switch_cannot_unhide_clipboard_data_on_upgrade() {
+        for music in [false, true] {
+            for idle in [false, true] {
+                let old = format!("[bar]\nshow_music = {music}\nidle_clipboard = {idle}\n[feeds]\nclipboard = true");
+                let cfg = Config::parse(&old);
+                assert_eq!(cfg.bar.show_music, music);
+                assert_eq!(cfg.copy_preview_enabled(), music && idle);
+                assert_eq!(cfg.bar.order.contains(&Island::Music), music);
+                let saved = toml::to_string_pretty(&cfg).unwrap();
+                assert!(!saved.contains("idle_clipboard"));
+                assert_eq!(Config::parse(&saved), cfg);
+            }
+        }
+        assert!(!Config::parse("[bar]\nshow_music=false\n[feeds]\nclipboard=true").copy_preview_enabled());
+    }
+
+    #[test]
+    fn independent_widgets_keep_one_position_across_toggles_and_restarts() {
+        use Island::*;
+        let mut cfg = Config::parse("[bar]\norder=['apps','music','status','music']\n[feeds]\nclipboard=true");
+        cfg.bar.position_island(Music, 37);
+        cfg.repair();
+        let positions = cfg.bar.positions.clone();
+        for (music, copy) in [(false, true), (true, true), (true, false), (true, true)] {
+            cfg.bar.show_music = music;
+            cfg.bar.show_recent_copy = copy;
+            cfg.repair();
+            cfg = Config::parse(&toml::to_string_pretty(&cfg).unwrap());
+            assert_eq!(cfg.bar.show_music, music);
+            assert_eq!(cfg.copy_preview_enabled(), copy);
+            assert_eq!(cfg.bar.order, [Apps, Music, Status]);
+            assert_eq!(cfg.bar.positions, positions);
+        }
+        cfg.bar.show_music = false;
+        cfg.feeds.clipboard = false;
+        cfg.repair();
+        assert!(!cfg.copy_preview_enabled());
+        assert_eq!(cfg.bar.order, [Apps, Status]);
+        cfg.feeds.clipboard = true;
+        cfg.repair();
+        assert_eq!(cfg.bar.order, [Music, Apps, Status]);
+        cfg.bar.show_recent_copy = false;
+        cfg.repair();
+        assert!(cfg.feeds.clipboard);
+        assert_eq!(cfg.bar.order, [Apps, Status]);
+    }
+
     #[test]
     fn limits_count_down_unless_told_otherwise() {
         let ai = |s: &str| Config::parse(s).ai;

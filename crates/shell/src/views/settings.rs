@@ -11,6 +11,9 @@ use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
+#[cfg(test)]
+mod tests;
+
 pub const W: f32 = 880.0;
 pub const H: f32 = 620.0;
 const NAV: f32 = 216.0;
@@ -114,6 +117,7 @@ impl List<'_, '_, '_> {
                 Island::Status => g::CLOCK,
                 Island::Tray => g::APPS,
                 Island::Pill => g::HOME,
+                Island::Music if !ui.st.cfg.bar.show_music => g::COPY,
                 Island::Music => g::HEADPHONES,
                 Island::Apps => g::APPS,
                 Island::Cpu => g::CPU,
@@ -126,7 +130,7 @@ impl List<'_, '_, '_> {
                 Island::Wallpaper => g::PICTURE,
                 Island::ShowDesktop => g::SCREEN,
             };
-            let name = island_name(island);
+            let name = position_name(&ui.st.cfg, island);
             let caption = if island == Island::Status && pitch < 95.0 { tr("Clock") } else { name };
             let on = island == selected;
             let r = rect(strip.x + x * pitch, strip.y, pitch, strip.h);
@@ -163,7 +167,7 @@ impl List<'_, '_, '_> {
             }
         }
         a.cut_left(6.0);
-        let status = format!("{}   {}/{}", island_name(selected), index + 1, order.len());
+        let status = format!("{}   {}/{}", position_name(&ui.st.cfg, selected), index + 1, order.len());
         let width = ui.p.measure(&status, 12.5, 600) + 10.0;
         ui.right(&status, a.cut_right(width), 12.5, 600, c.text);
         ui.text(tr("Drag to reorder or select and use the arrows."), a, 12.0, 400, c.dim);
@@ -276,6 +280,49 @@ pub fn island_name(i: Island) -> &'static str {
     }
 }
 
+pub(super) fn last_copy_name() -> &'static str {
+    match smooth_core::i18n::language_code() {
+        "zh-cn" => "最近复制",
+        "zh-tw" => "最近複製",
+        _ => "Last copied",
+    }
+}
+
+fn position_name(cfg: &Config, i: Island) -> &'static str {
+    if i != Island::Music || !cfg.copy_preview_enabled() {
+        return island_name(i);
+    }
+    if !cfg.bar.show_music {
+        return last_copy_name();
+    }
+    match smooth_core::i18n::language_code() {
+        "zh-cn" => "音乐 / 最近复制",
+        "zh-tw" => "音樂 / 最近複製",
+        _ => "Music / Last copied",
+    }
+}
+
+fn music_and_copy_switches(l: &mut List) {
+    let cfg = &l.ui.st.cfg;
+    let language = smooth_core::i18n::language_code();
+    let music_note = match language {
+        "zh-cn" => "播放时显示，暂停时保留，停止或退出播放器后隐藏。",
+        "zh-tw" => "播放時顯示，暫停時保留，停止或退出播放器後隱藏。",
+        _ => "Show during playback and pause. Hide when playback stops or the player exits.",
+    };
+    l.toggle(tr("Music"), music_note, cfg.bar.show_music, |c| c.bar.show_music ^= true);
+    let copy_note = match (cfg.feeds.clipboard, cfg.bar.show_music, language) {
+        (false, _, _) => tr("Needs “Remember what I copy”, under Privacy"),
+        (_, true, "zh-cn") => "音乐隐藏时，在同一位置预览最近复制的内容。共享屏幕时请注意隐私。",
+        (_, true, "zh-tw") => "音樂隱藏時，在同一位置預覽最近複製的內容。分享螢幕時請注意隱私。",
+        (_, true, _) => "Preview the last copy when music is hidden. Visible during screen sharing.",
+        (_, false, "zh-cn") => "在悬浮栏预览最近复制的内容。共享屏幕时请注意隐私。",
+        (_, false, "zh-tw") => "在懸浮欄預覽最近複製的內容。分享螢幕時請注意隱私。",
+        (_, false, _) => "Preview the last copy on the bar. Visible during screen sharing.",
+    };
+    l.toggle(last_copy_name(), copy_note, cfg.bar.show_recent_copy, |c| c.bar.show_recent_copy ^= true);
+}
+
 fn rows(l: &mut List, p: Page) {
     let st = l.ui.st;
     let cfg = &st.cfg;
@@ -349,7 +396,7 @@ fn rows(l: &mut List, p: Page) {
             l.arrange();
             let selected = st.preview.selected(&cfg.bar.order);
             let percent = cfg.bar.position(selected);
-            let title = format!("{}  ·  {}   {}%", island_name(selected), tr("Horizontal position"), percent);
+            let title = format!("{}  ·  {}   {}%", position_name(cfg, selected), tr("Horizontal position"), percent);
             let reset = tr("Reset spacing");
             let width = l.ui.p.measure(reset, 13.0, 600) + 28.0;
             let slider = (l.a.w - width - l.ui.p.measure(&title, 13.5, 400) - 72.0).clamp(80.0, 226.0);
@@ -365,20 +412,6 @@ fn rows(l: &mut List, p: Page) {
                 _ => ("Show the center pill", "Show greetings, music and timers. When hidden, right-click the clock to open Home."),
             };
             l.toggle(label, note, cfg.bar.show_pill, |c| c.bar.show_pill ^= true);
-            let note = match smooth_core::i18n::language_code() {
-                "zh-cn" => "开始播放时显示，暂停时保留，停止或退出播放器后隐藏。",
-                "zh-tw" => "開始播放時顯示，暫停時保留，停止或退出播放器後隱藏。",
-                _ => "Show during playback and pause. Hide when playback stops or the player exits.",
-            };
-            l.toggle(tr("Music"), note, cfg.bar.show_music, |c| c.bar.show_music ^= true);
-            if cfg.bar.show_music {
-                let (label, note) = match smooth_core::i18n::language_code() {
-                    "zh-cn" => ("空闲时显示最近复制", "音乐隐藏后，在原位置预览剪贴板。共享屏幕时请注意隐私。"),
-                    "zh-tw" => ("閒置時顯示最近複製", "音樂隱藏後，在原位置預覽剪貼簿。分享螢幕時請注意隱私。"),
-                    _ => ("Show last copy when idle", "Show a clipboard preview in the same spot. It can be seen when sharing your screen."),
-                };
-                l.toggle(label, if cfg.feeds.clipboard { note } else { tr("What you copy is not remembered") }, cfg.bar.idle_clipboard, |c| c.bar.idle_clipboard ^= true);
-            }
             l.toggle(tr("Show input language"), tr("Click the language beside the clock to switch keyboards"), cfg.bar.input_language, |c| c.bar.input_language ^= true);
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
@@ -431,6 +464,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Islands"));
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
+            music_and_copy_switches(l);
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && !matches!(i, Island::Tray | Island::Music)) {
                 let on = cfg.bar.order.contains(&i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
