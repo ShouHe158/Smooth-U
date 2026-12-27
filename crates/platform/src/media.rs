@@ -299,7 +299,19 @@ fn playback(status: GlobalSystemMediaTransportControlsSessionPlaybackStatus) -> 
     }
 }
 
-fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usize) -> Result<Option<Track>> {
+type Song = (String, String, Option<Arc<Pixels>>);
+
+/// The caller clears the song on every session switch. Within one session
+/// SMTC can briefly omit the thumbnail when repeating the same metadata.
+fn update_song(previous: Song, title: String, artist: String, thumbnail: Option<Pixels>) -> Song {
+    let same = !title.trim().is_empty() && previous.0 == title && previous.1 == artist;
+    if same && (thumbnail.is_none() || previous.2.as_deref() == thumbnail.as_ref()) {
+        return previous;
+    }
+    (title, artist, thumbnail.map(Arc::new))
+}
+
+fn read(s: &Session, song: &Song, sources: usize) -> Result<Option<Track>> {
     let i = s.GetPlaybackInfo()?;
     let Some(playing) = playback(i.PlaybackStatus()?) else { return Ok(None) };
     let c = i.Controls()?;
@@ -378,7 +390,7 @@ pub fn start_with_feedback(post: Post<Option<Track>>, post_players: Post<Vec<Pla
         let mut poll = Instant::now();
         let mut watch: Option<Watch> = None;
         let mut picked: Option<String> = None;
-        let mut song = (String::new(), String::new(), None);
+        let mut song = Song::default();
         let mut last: Option<Track> = None;
         let mut cmd = Cmd::Sessions;
         let mut transports = Vec::new();
@@ -461,12 +473,8 @@ pub fn start_with_feedback(post: Post<Option<Track>>, post_players: Post<Vec<Pla
                     if let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|a| a.join()) {
                         let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
                         let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
-                        let new = p.Thumbnail().ok().and_then(|t| cover(&t));
-                        // Keep the same picture object when nothing changed, so nothing is redrawn.
-                        let keep = song.0 == title && song.1 == artist && song.2.as_deref() == new.as_ref();
-                        if !keep {
-                            song = (title, artist, new.map(Arc::new));
-                        }
+                        let thumbnail = p.Thumbnail().ok().and_then(|t| cover(&t));
+                        song = update_song(song, title, artist, thumbnail);
                     }
                 }
             } else {
@@ -503,6 +511,30 @@ pub fn start_with_feedback(post: Post<Option<Track>>, post_players: Post<Vec<Pla
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_song_keeps_its_thumbnail_until_a_new_picture_arrives() {
+        let picture = |v| Pixels { w: 1, h: 1, bgra: vec![v, 0, 0, 255] };
+        let update = |song, art| update_song(song, "Example".into(), "Artist".into(), art);
+        let song = update(Song::default(), Some(picture(1)));
+        let original = song.2.clone().unwrap();
+        let song = update(song, None);
+        assert!(Arc::ptr_eq(song.2.as_ref().unwrap(), &original));
+        let song = update(song, Some(picture(1)));
+        assert!(Arc::ptr_eq(song.2.as_ref().unwrap(), &original));
+        let song = update(song, Some(picture(2)));
+        assert_eq!(song.2.as_deref(), Some(&picture(2)));
+    }
+
+    #[test]
+    fn a_missing_thumbnail_never_carries_over_to_another_song_or_session() {
+        let song = update_song(Song::default(), "Example".into(), "Artist".into(), Some(Pixels { w: 1, h: 1, bgra: vec![255; 4] }));
+        for (title, artist) in [("Other", "Artist"), ("Example", "Other"), ("", "Artist")] {
+            assert!(update_song(song.clone(), title.into(), artist.into(), None).2.is_none());
+        }
+        // A replacement watch starts empty even when its title and artist match.
+        assert!(update_song(Song::default(), song.0, song.1, None).2.is_none());
+    }
 
     #[test]
     fn stop_discards_stale_metadata_but_pause_keeps_it() {
