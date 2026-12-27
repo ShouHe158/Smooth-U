@@ -200,12 +200,13 @@ fn restore_window(player: &Desktop, mut child: std::process::Child, visible: boo
     let h = util::hwnd(player.window);
     let mut deadline = Instant::now() + Duration::from_secs(3);
     let mut delivered = false;
+    let mut restored = false;
     while Instant::now() < deadline {
         if !delivered {
             match child.try_wait() {
                 Ok(Some(code)) if code.success() => {
                     delivered = true;
-                    deadline = deadline.min(Instant::now() + Duration::from_millis(400));
+                    deadline = deadline.min(Instant::now() + Duration::from_millis(700));
                 }
                 Ok(None) => {}
                 _ => return,
@@ -214,10 +215,18 @@ fn restore_window(player: &Desktop, mut child: std::process::Child, visible: boo
         if unsafe { IsWindowVisible(h).as_bool() && (!visible || !IsIconic(h).as_bool()) } {
             // Let the client's pending restore finish before minimizing it again.
             std::thread::sleep(Duration::from_millis(65));
-            if player.target() == Some(h) {
-                let _ = unsafe { ShowWindowAsync(h, if visible { SW_MINIMIZE } else { SW_HIDE }) };
+            if player.target() != Some(h) {
+                return;
             }
-            return;
+            let _ = unsafe { ShowWindowAsync(h, if visible { SW_MINIMIZE } else { SW_HIDE }) };
+            // A track change can raise the window a second time just after
+            // the URL launch. Cover that one extra activation only.
+            if restored {
+                return;
+            }
+            restored = true;
+            deadline = deadline.min(Instant::now() + Duration::from_millis(550));
+            std::thread::sleep(Duration::from_millis(125));
         }
         std::thread::sleep(Duration::from_millis(15));
     }
