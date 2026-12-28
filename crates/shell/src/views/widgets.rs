@@ -1,4 +1,5 @@
-//! The panels that open above the smaller islands.
+use super::charge::DEVICE;
+// The panels that open above the smaller islands.
 use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
@@ -13,7 +14,6 @@ use smooth_platform::wins::Win;
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
-const MUSIC_CARD: f32 = 116.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -28,11 +28,12 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
-            Island::Music => (400.0, PAD * 2.0 + MUSIC_CARD + TRANSPORT),
+            Island::Music => (420.0, PAD * 2.0 + super::home::PLAYER_HEIGHT),
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
-            Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
+            Island::Charge => (330.0, (PAD * 2.0 + 34.0 + st.charges.len().max(1) as f32 * DEVICE).min(max)),
+            Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 96.0 } else { plans_height(st) }).min(max)),
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
@@ -46,59 +47,12 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     }
 }
 
-fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
+pub fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
     let mut h = a.cut_top(24.0);
     a.cut_top(6.0);
     let w = ui.p.measure(right, 12.5, 400) + 4.0;
     ui.right(right, h.cut_right(w), 12.5, 400, ui.c.dim);
     ui.text(s, h, 15.0, 600, ui.c.text);
-}
-
-fn music(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    let Some(t) = &st.track else { return };
-    super::home::media(ui, a.cut_top(MUSIC_CARD));
-    let mut row = a.cut_bottom(32.0);
-    // Native sessions already have transport keys in the card. Desktop
-    // players keep their Open button even when they support these controls.
-    if let Some(target) = t.desktop_target {
-        let cmd = |b| Cmd::Desktop(target, b);
-        let toggle = if t.playing { Button::Pause } else { Button::Play };
-        super::home::transport_keys(ui, row.cut_left(128.0), t.playing, t.can_prev.then(|| cmd(Button::Previous)), Some(cmd(toggle)), t.can_next.then(|| cmd(Button::Next)));
-        row.cut_left(16.0);
-    }
-    let (label, unavailable) = match smooth_core::i18n::language_code() {
-        "zh-cn" => ("应用音量", "应用音量不可用"),
-        "zh-tw" => ("應用程式音量", "應用程式音量無法使用"),
-        _ => ("App volume", "App volume unavailable"),
-    };
-    let icon = row.cut_left(32.0);
-    let Some(session) = st.sound.player_session(&t.app, &st.wins) else {
-        ui.p.icon(g::SPEAKER, icon, 15.0, c.faint);
-        ui.text(unavailable, row, 12.5, 400, c.dim);
-        return;
-    };
-    let name = t.desktop.map_or_else(|| st.app_name(&session.exe), str::to_owned);
-    let level = session.volume.clamp(0.0, 1.0);
-    let glyph = if session.muted { g::MUTE } else { g::VOLUME[(level * 3.0).ceil() as usize] };
-    let mute = format!("{} {name}", if session.muted { tr("Unmute") } else { tr("Mute") });
-    let button = ui.icon_button(icon, glyph, &mute, Act::MuteApp(session.exe.clone(), !session.muted));
-    button.role = Role::Toggle(session.muted);
-    button.tip = Some(mute);
-
-    ui.right(&percent(level), row.cut_right(44.0), 12.5, 600, c.dim);
-    let slider = row.inset(8.0, 4.0);
-    let bar = slider.center(slider.w, 6.0);
-    let tint = if session.muted { c.faint } else { music_color(st) };
-    ui.p.fill(bar, 3.0, c.track);
-    ui.p.fill(rect(bar.x, bar.y, (bar.w * level).max(6.0), bar.h), 3.0, tint);
-    ui.p.circle(bar.x + bar.w * level, bar.cy(), 6.0, tint.mix(c.text, 0.25));
-    let volume = format!("{label} · {name}");
-    let spot = ui.spot(slider, &volume, 0.0, Act::Slide(Slide::App(session.exe.clone())));
-    spot.role = Role::Slider;
-    spot.glow = None;
-    spot.value = level;
-    spot.tip = Some(volume);
 }
 
 pub fn draw(ui: &mut Ui, w: &What) {
@@ -117,7 +71,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         _ => return,
     };
     match i {
-        Island::Music => music(ui, a),
+        Island::Music => super::home::media(ui, a),
         Island::Memory => {
             let s = &st.stats;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
@@ -160,6 +114,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 ui.text(&speed(v), rect(r.x + 14.0, r.y + 31.0, r.w - 20.0, 22.0), 15.0, 600, c.text);
             }
         }
+        Island::Charge => super::charge::devices(ui, a),
         Island::Disk => {
             title(ui, &mut a, tr("Disks"), "");
             a.cut_top(4.0);
@@ -611,16 +566,14 @@ mod tests {
     fn desktop_music_buttons_hit_their_own_actions_at_150_percent() -> windows::core::Result<()> {
         use crate::surface::{Cx, Surface};
         use smooth_compose::{parts::Lens, Backdrop, Gfx, GlassStyle};
-        use windows::Win32::System::WinRT::*;
 
         // Paint a detached surface so the test uses the real page hit test without a desktop window.
-        let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
-        let _queue = unsafe { CreateDispatcherQueueController(queue)? };
+        let (_guard, _queue) = crate::render::test_dispatcher()?;
         let scale = 1.5;
         let gfx = Gfx::new()?;
         let lens = Lens::new(&gfx)?;
         let style = GlassStyle::new(&gfx, Backdrop::Solid, scale, 0.0)?;
-        let ctx = Ctx { apps: 0, monitor: 1, w: 1280.0, h: 720.0 };
+        let ctx = Ctx { flat: false, apps: 0, monitor: 1, w: 1280.0, h: 720.0 };
         let what = What::Widget(Island::Music);
         let mut st = example();
         let exe = r"C:\Test\cloudmusic.exe";
@@ -631,6 +584,7 @@ mod tests {
             app: exe.into(),
             desktop: Some("网易云音乐"),
             desktop_target: Some(target),
+            details: smooth_platform::media::Details { mode: Some(smooth_platform::media::Mode::List), ..Default::default() },
             title: "Example".into(),
             artist: String::new(),
             cover: None,
@@ -647,15 +601,19 @@ mod tests {
         }));
         for playing in [true, false] {
             st.track.as_mut().unwrap().playing = playing;
-            let cx = Cx { gfx: &gfx, st: &st, motion: Default::default(), ctx, scale, lens: &lens };
+            let cx = Cx { gfx: &gfx, st: &st, pal: &st.pal, win: 0, motion: Default::default(), ctx, scale, lens: &lens };
             let (w, h) = size(&st, ctx, &what);
             let r = rect(200.0, 300.0, w, h);
             let surface = Surface::new(&cx, &style, (ctx.w * scale, ctx.h * scale), &what, r, (0.5, 1.0))?;
+            let actions = || surface.page.order().into_iter().filter_map(|p| surface.page.spot(p)).map(|s| &s.act);
+            assert_eq!(actions().filter(|act| matches!(act, Act::Slide(Slide::App(app)) if app == exe)).count(), 1);
+            assert_eq!(actions().filter(|act| matches!(act, Act::Media(Cmd::DesktopMode(key)) if *key == target)).count(), 1);
+            assert_eq!(actions().filter(|act| matches!(act, Act::Media(Cmd::Desktop(..)))).count(), 3);
             let toggle = if playing { "Pause" } else { "Play" };
             // Physical pixel centres of the three buttons relative to the panel.
             let play = if playing { Button::Pause } else { Button::Play };
-            for (px, label, expected) in [(51.0, "Previous", Button::Previous), (123.0, toggle, play), (195.0, "Next", Button::Next)] {
-                let (x, y) = surface.local(r.x + px / scale, r.y + 243.0 / scale).unwrap();
+            for (px, label, expected) in [(72.0, "Previous", Button::Previous), (144.0, toggle, play), (216.0, "Next", Button::Next)] {
+                let (x, y) = surface.local(r.x + px / scale, r.y + 162.0 / scale).unwrap();
                 let spot = surface.page.hit(x, y).and_then(|p| surface.page.spot(p)).expect("transport button");
                 assert!(matches!(spot.act, Act::Media(Cmd::Desktop(key, button)) if key == target && button == expected), "{label} must send {expected:?}");
             }
@@ -706,7 +664,7 @@ mod tests {
     #[test]
     fn preview_reserves_one_row_per_app_and_respects_screen_height() {
         let mut st = example();
-        let mut ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1 };
+        let mut ctx = Ctx { flat: false, w: 1366.0, h: 768.0, monitor: 1, apps: 1 };
         let what = What::Windows("Player".into());
         let height = size(&st, ctx, &what).1;
         st.cfg.home.media = false;

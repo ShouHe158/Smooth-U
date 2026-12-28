@@ -2,7 +2,7 @@
 use crate::sqlite::Db;
 use crate::Post;
 use smooth_core::looks::Looks;
-use smooth_core::toast::{face, lines, link, Face};
+use smooth_core::toast::{chrome_click, face, lines, link, Face};
 use std::collections::HashSet;
 use std::ffi::CStr;
 use std::fs::File;
@@ -24,20 +24,53 @@ pub struct Note {
     pub at: i64,
     pub face: Option<Face>,
     /// Where a click leads, when the notification says so itself.
-    pub link: Option<String>,
+    pub link: Option<Target>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum Target {
+    Url(String),
+    Chrome(String),
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     /// Windows does not let us read them.
     Denied,
+    ActivationFailed,
     /// Everything there is, and which of it is new.
     All(Vec<Note>, Vec<u32>),
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum Cmd {
     Look,
+    ActivateChrome(Box<Note>),
     Remove(u32),
     Clear,
+}
+
+impl Note {
+    pub fn is_chrome_click(&self) -> bool {
+        self.id != 0 && !matches!(self.link, Some(Target::Url(_))) && self.aumid.split('.').next().is_some_and(|s| s.eq_ignore_ascii_case("Chrome"))
+    }
+}
+
+// A Windows id can be reused. Only dispatch the exact notification the
+// user saw. Missing payloads must remain available in Notification Center.
+fn dispatch(note: &Note, last: &[Note], gone: &HashSet<u32>, activate: impl FnOnce(&str, &str) -> Result<()>) -> bool {
+    let Some(Target::Chrome(args)) = &note.link else { return false };
+    note.is_chrome_click() && !gone.contains(&note.id) && last.contains(note) && activate(&note.aumid, args).is_ok()
+}
+
+// Google Chrome stable's registered toast activator, from Chromium's
+// chrome/install_static/google_chrome_install_modes.h. No executable path,
+// command line, or COM class is selected by the notification.
+fn activate_chrome(sender: &str, args: &str) -> Result<()> {
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_LOCAL_SERVER};
+    use windows::Win32::UI::Notifications::INotificationActivationCallback;
+    const CHROME: GUID = GUID::from_u128(0xa2c6cb58_c076_425c_acb7_6d19d64428cd);
+    unsafe {
+        let handler: INotificationActivationCallback = CoCreateInstance(&CHROME, None, CLSCTX_LOCAL_SERVER)?;
+        handler.Activate(&HSTRING::from(sender), &HSTRING::from(args), &[])
+    }
 }
 
 /// The list that Windows itself keeps.
@@ -72,12 +105,12 @@ fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
         out.push(Note {
             id: *id,
             app: known.iter().find(|n| n.aumid == sender).map_or_else(|| crate::apps::sender_name(&sender), |n| n.app.clone()),
+            link: link(&xml).map(Target::Url).or_else(|| chrome_click(&xml, &sender).map(Target::Chrome)),
             aumid: sender,
             title,
             body: lines.join("\n"),
             at: at.parse::<i64>().unwrap_or(0) / 10_000_000 - 11_644_473_600,
             face: face(&xml),
-            link: link(&xml),
         });
     }
     Some(out)
@@ -141,6 +174,18 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             // The change event only works for packaged apps, so look every now and then. Every notification
             // there is costs several calls into another process, so ask first whether anything was written.
             match rx.recv_timeout(Duration::from_millis(1500)) {
+                Ok(Cmd::ActivateChrome(note)) => {
+                    // Dispatch before removing. A dismissal can close the site's notification.
+                    if !dispatch(&note, &last, &gone, activate_chrome) {
+                        post(Event::ActivationFailed);
+                        continue;
+                    }
+                    let id = note.id;
+                    let _ = l.RemoveNotification(id);
+                    gone.insert(id);
+                    forced = true;
+                    looks.again();
+                }
                 Ok(Cmd::Remove(id)) => {
                     let _ = l.RemoveNotification(id);
                     gone.insert(id);
@@ -212,6 +257,25 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chrome_click_is_bound_to_the_original_toast() {
+        let args = "0|1|Default||0|https://x.com/|p#42";
+        let note = Note { id: 7, at: 11, app: "Chrome".into(), aumid: "Chrome".into(), title: "Post".into(), body: String::new(), face: None, link: Some(Target::Chrome(args.into())) };
+        let current = std::slice::from_ref(&note);
+        let gone = HashSet::new();
+        assert!(dispatch(&note, current, &gone, |app, launch| {
+            assert_eq!((app, launch), ("Chrome", args));
+            Ok(())
+        }));
+        assert!(!dispatch(&note, current, &gone, |_, _| Err(Error::from_hresult(HRESULT(-1)))));
+        assert!(!dispatch(&note, current, &HashSet::from([7]), |_, _| panic!()));
+        let replacement = Note { link: Some(Target::Chrome(format!("{args}x"))), ..note.clone() };
+        assert!(!dispatch(&replacement, current, &gone, |_, _| panic!()));
+        let unavailable = Note { link: None, ..note.clone() };
+        assert!(unavailable.is_chrome_click());
+        assert!(!dispatch(&unavailable, std::slice::from_ref(&unavailable), &gone, |_, _| panic!()));
+    }
 
     #[test]
     fn cleared_notifications_stay_gone_until_windows_drops_them() {

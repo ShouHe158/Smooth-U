@@ -56,18 +56,56 @@ fn image_id(url: &str) -> Option<i64> {
     file.split_once('.')?.0.parse::<i64>().ok().filter(|id| *id > 0)
 }
 
-fn collect_ids(obj: &Value, req: &Request, ids: &mut Vec<i64>) {
-    let Some(name) = obj["name"].as_str() else { return };
+fn same_track(obj: &Value, req: &Request) -> bool {
+    let Some(name) = obj["name"].as_str() else { return false };
     if name.trim() != req.title.trim() && (fold(name).is_empty() || fold(name) != fold(&req.title)) {
-        return;
+        return false;
     }
-    let Some(artists) = obj["artists"].as_array().or_else(|| obj["ar"].as_array()) else { return };
+    let Some(artists) = obj["artists"].as_array().or_else(|| obj["ar"].as_array()) else { return false };
     let mut names = artists.iter().filter_map(|v| v["name"].as_str()).filter(|s| !s.trim().is_empty());
     // Some sources list just the lead artist. When both list multiple
     // artists, a shared lead alone cannot identify the right recording.
-    let matches =
-        if names.clone().nth(1).is_some() && credits(&req.artist).nth(1).is_some() { names.all(|name| artist_matches(name, &req.artist)) } else { names.any(|name| artist_matches(name, &req.artist)) };
-    if !matches {
+
+    if names.clone().nth(1).is_some() && credits(&req.artist).nth(1).is_some() {
+        names.all(|name| artist_matches(name, &req.artist))
+    } else {
+        names.any(|name| artist_matches(name, &req.artist))
+    }
+}
+#[cfg(test)]
+pub(super) fn duration(t: &Track) -> Option<f64> {
+    let req = Request { app: t.app.clone(), title: t.title.clone(), artist: t.artist.clone(), online: false };
+    if req.artist.is_empty() || req.title.is_empty() {
+        return None;
+    }
+    let root = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("NetEase/CloudMusic");
+    for file in ["playingList", "fmPlay"] {
+        let path = root.join("webdata/file").join(file);
+        if !path.metadata().is_ok_and(|m| m.len() <= 16 * 1024 * 1024) {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(path) else { continue };
+        let Ok(doc) = serde_json::from_slice::<Value>(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes)) else { continue };
+        if let Some(queue) = doc["list"].as_array().or_else(|| doc["queue"].as_array()) {
+            if let Some(d) = unique_duration(queue.iter().flat_map(|x| [Some(x.get("track").unwrap_or(x)), x.pointer("/localTrack/onlineTrack")]).flatten(), &req) {
+                return Some(d);
+            }
+        }
+    }
+    let title = serde_json::to_string(req.title.trim()).ok()?;
+    let rows = Db::open(&root.join("Library/webdb.dat"))?
+        .rows_text(c"SELECT jsonStr FROM dbTrack WHERE instr(CAST(jsonStr AS BLOB), CAST(?1 AS BLOB))>0 AND length(CAST(jsonStr AS BLOB))<131072 LIMIT 64", &title)?;
+    let songs = rows.iter().filter_map(|row| serde_json::from_str::<Value>(row.first()?).ok()).collect::<Vec<_>>();
+    unique_duration(songs.iter(), &req)
+}
+#[cfg(test)]
+fn unique_duration<'a>(songs: impl Iterator<Item = &'a Value>, req: &Request) -> Option<f64> {
+    let mut times = songs.filter(|v| same_track(v, req)).filter_map(|v| v["duration"].as_u64().or_else(|| v["dt"].as_u64())).filter(|v| (1000..=86400000).contains(v));
+    let first = times.next()?;
+    times.all(|v| v == first).then_some(first as f64 / 1000.)
+}
+fn collect_ids(obj: &Value, req: &Request, ids: &mut Vec<i64>) {
+    if !same_track(obj, req) {
         return;
     }
     let album = obj.get("album").unwrap_or(&obj["al"]);

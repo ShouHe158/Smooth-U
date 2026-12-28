@@ -96,6 +96,53 @@ fn on_taskbar(h: HWND) -> bool {
     }
 }
 
+fn windows() -> Vec<HWND> {
+    unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
+        unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) };
+        true.into()
+    }
+    let mut all: Vec<HWND> = Vec::with_capacity(256);
+    unsafe {
+        let _ = EnumWindows(Some(add), LPARAM(&mut all as *mut _ as isize));
+    }
+    all
+}
+
+const DEEPEST: usize = 16;
+
+pub fn beneath(over: isize, screen: Rect) -> Vec<(isize, Rect)> {
+    let mut out = vec![];
+    for h in windows().into_iter().skip_while(|h| id(*h) != over).skip(1) {
+        let Some((at, covers)) = seen(h, screen) else { continue };
+        out.push((id(h), at));
+        if covers || out.len() == DEEPEST {
+            break;
+        }
+    }
+    out.reverse();
+    out
+}
+
+fn seen(h: HWND, screen: Rect) -> Option<(Rect, bool)> {
+    unsafe {
+        if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() {
+            return None;
+        }
+        let (mut pid, mut r, mut kept) = (0, RECT::default(), 0);
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        GetWindowRect(h, &mut r).ok()?;
+        let at = rect((r.left - screen.x as i32) as f32, (r.top - screen.y as i32) as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32);
+        let here = at.w > 0.0 && at.h > 0.0 && at.x < screen.w && at.y < screen.h && at.right() > 0.0 && at.bottom() > 0.0;
+        let secret = GetWindowDisplayAffinity(h, &mut kept).is_ok() && kept != 0;
+        if !here || secret || pid == GetCurrentProcessId() || cloaked(h) || matches!(class(h).as_str(), "Progman" | "WorkerW") {
+            return None;
+        }
+        let whole = at.x <= 0.0 && at.y <= 0.0 && at.right() >= screen.w && at.bottom() >= screen.h;
+        let layered = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32).contains(WS_EX_LAYERED);
+        Some((at, whole && !layered && IsZoomed(h).as_bool()))
+    }
+}
+
 fn window_aumid(h: HWND) -> Option<String> {
     unsafe {
         let s: IPropertyStore = SHGetPropertyStoreForWindow(h).ok()?;
@@ -130,16 +177,8 @@ fn owner_of(h: HWND) -> Owner {
 impl Lister {
     /// Front to back.
     pub fn list(&self) -> Vec<Win> {
-        unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
-            unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) };
-            true.into()
-        }
-        let mut all: Vec<HWND> = Vec::with_capacity(256);
-        unsafe {
-            let _ = EnumWindows(Some(add), LPARAM(&mut all as *mut _ as isize));
-        }
         let mut owners = self.owners.borrow_mut();
-        let out: Vec<Win> = all
+        let out: Vec<Win> = windows()
             .into_iter()
             .filter(|h| on_taskbar(*h))
             .filter_map(|h| {

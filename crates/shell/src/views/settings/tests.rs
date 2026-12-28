@@ -1,7 +1,6 @@
 use super::*;
 use crate::surface::{Cx, Place, Surface};
 use smooth_compose::{parts::Lens, Backdrop, Gfx, GlassStyle};
-use windows::Win32::System::WinRT::*;
 
 fn component_switches(page: &crate::surface::Page, cfg: &Config) -> [Place; 2] {
     let order = page.order();
@@ -21,24 +20,30 @@ fn component_switches(page: &crate::surface::Page, cfg: &Config) -> [Place; 2] {
 #[test]
 fn music_and_recent_copy_have_independent_bar_switches() -> windows::core::Result<()> {
     // Use a detached settings surface, including its real scroller and hit targets.
-    let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
-    let _queue = unsafe { CreateDispatcherQueueController(queue)? };
+    let (_guard, _queue) = crate::render::test_dispatcher()?;
     let scale = 1.5;
     let gfx = Gfx::new()?;
     let lens = Lens::new(&gfx)?;
     let style = GlassStyle::new(&gfx, Backdrop::Solid, scale, 0.0)?;
-    let ctx = Ctx { apps: 0, monitor: 1, w: 1280.0, h: 720.0 };
     let what = What::Settings(Page::Bar);
-    let panel = rect(200.0, 50.0, W, H);
-    for history in [false, true] {
+    for (history, h) in [(false, 614.4), (true, 720.0)] {
+        let ctx = Ctx { flat: false, apps: 0, monitor: 1, w: 1280.0, h };
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: false, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
         st.cfg.feeds.clipboard = history;
         st.cfg.bar.show_music = true;
         st.cfg.bar.show_recent_copy = true;
         st.cfg.repair();
-        let cx = Cx { gfx: &gfx, st: &st, motion: Default::default(), ctx, scale, lens: &lens };
+        let (w, h) = crate::views::size(&st, &gfx.shared, ctx, &what);
+        let panel = rect(200.0, 50.0, w, h);
+        let cx = Cx { gfx: &gfx, st: &st, pal: &st.pal, win: 0, motion: Default::default(), ctx, scale, lens: &lens };
         let mut surface = Surface::new(&cx, &style, (ctx.w * scale, ctx.h * scale), &what, panel, (0.5, 0.5))?;
+        // Adding Scrolling must leave About and its Quit action reachable on short screens.
+        let page = &surface.page;
+        let about = page.order().into_iter().find(|&p| matches!(page.spot(p).unwrap().act, Act::Open(What::Settings(Page::About)))).unwrap();
+        let r = page.place(about).unwrap();
+        assert!(r.bottom() <= panel.h);
+        assert_eq!(page.hit(r.cx(), r.cy()), Some(about));
         let mut switches = component_switches(&surface.page, &st.cfg);
         surface.page.focus(&cx, &what, Some(switches[1]))?;
 
@@ -52,7 +57,7 @@ fn music_and_recent_copy_have_independent_bar_switches() -> windows::core::Resul
             change(&mut st.cfg);
             st.cfg.repair();
             assert_eq!((st.cfg.bar.show_music, st.cfg.bar.show_recent_copy, st.cfg.feeds.clipboard), (music, copy, history));
-            let cx = Cx { gfx: &gfx, st: &st, motion: Default::default(), ctx, scale, lens: &lens };
+            let cx = Cx { gfx: &gfx, st: &st, pal: &st.pal, win: 0, motion: Default::default(), ctx, scale, lens: &lens };
             surface.update(&cx, &what, panel, crate::views::topic::ALL, None)?;
             switches = component_switches(&surface.page, &st.cfg);
         }

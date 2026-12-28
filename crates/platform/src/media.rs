@@ -17,6 +17,7 @@ type Manager = GlobalSystemMediaTransportControlsSessionManager;
 
 #[derive(Clone, Debug)]
 pub struct Track {
+    pub details: Details,
     pub app: String,
     /// Window metadata only: this source has no Windows transport controls.
     pub desktop: Option<&'static str>,
@@ -41,6 +42,16 @@ pub struct Track {
     pub sources: usize,
 }
 impl Track {
+    pub fn buttons(&self) -> [Option<Cmd>; 3] {
+        if let Some(key) = self.desktop_target {
+            [Button::Previous, if self.playing { Button::Pause } else { Button::Play }, Button::Next].map(|b| Some(Cmd::Desktop(key, b)))
+        } else if self.desktop.is_some() {
+            [None, None, None]
+        } else {
+            [self.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), self.can_next.then_some(Cmd::Next)]
+        }
+    }
+
     /// A desktop title and an active audio session alone don't give us a playback clock.
     pub fn has_timeline(&self) -> bool {
         self.desktop.is_none() && self.timeline_valid && self.duration.is_finite() && self.duration > 0.0
@@ -67,6 +78,7 @@ impl PartialEq for Track {
             (a, b) => a.is_none() && b.is_none(),
         };
         same_cover
+            && self.details == o.details
             && self.desktop == o.desktop
             && self.desktop_target == o.desktop_target
             && self.rate == o.rate
@@ -78,7 +90,26 @@ impl PartialEq for Track {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mode {
+    Order,
+    List,
+    One,
+    Shuffle,
+    Smart,
+}
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct Details {
+    pub fraction: Option<f64>,
+    pub mode: Option<Mode>,
+    pub shuffle: Option<bool>,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Cmd {
+    Expanded(bool),
+    Mode,
+    Shuffle,
+    DesktopMode(DesktopTarget),
+    DesktopSeek(DesktopTarget, f64),
     /// Sessions came or went; look again.
     Sessions,
     /// Something about the current one changed.
@@ -323,6 +354,19 @@ fn read(s: &Session, song: &Song, sources: usize) -> Result<Option<Track>> {
     Ok(Some(Track {
         app: s.SourceAppUserModelId()?.to_string(),
         desktop: None,
+        details: Details {
+            mode: if c.IsRepeatEnabled().unwrap_or(false) {
+                i.AutoRepeatMode().and_then(|v| v.Value()).ok().map(|v| match v.0 {
+                    1 => Mode::One,
+                    2 => Mode::List,
+                    _ => Mode::Order,
+                })
+            } else {
+                None
+            },
+            shuffle: if c.IsShuffleEnabled().unwrap_or(false) { i.IsShuffleActive().and_then(|v| v.Value()).ok() } else { None },
+            fraction: None,
+        },
         desktop_target: None,
         title: song.0.clone(),
         artist: song.1.clone(),
@@ -386,6 +430,8 @@ pub fn start_with_feedback(post: Post<Option<Track>>, post_players: Post<Vec<Pla
                 Ok(())
             }));
         }
+        let mut expanded = false;
+        let mut sampled = None;
         let mut desktops = Vec::<desktop::Desktop>::new();
         let mut poll = Instant::now();
         let mut watch: Option<Watch> = None;
@@ -427,7 +473,27 @@ pub fn start_with_feedback(post: Post<Option<Track>>, post_players: Post<Vec<Pla
                 poll = Instant::now() + Duration::from_millis(if desktops.is_empty() { 2400 } else { 800 });
             }
             let native_ids = all.iter().map(name).collect::<Vec<_>>();
+            if let Cmd::Expanded(on) = cmd {
+                expanded = on;
+                sampled = None;
+            }
+            if let Cmd::DesktopSeek(key, _) | Cmd::DesktopMode(key) = cmd {
+                let op = match cmd {
+                    Cmd::DesktopSeek(_, v) => desktop::Op::Seek(v),
+                    _ => desktop::Op::Mode,
+                };
+                let p = desktops.iter().find(|d| {
+                    d.track.desktop_target == Some(key)
+                        && last.as_ref().is_some_and(|l| l.desktop_target == Some(key) && l.title == d.track.title)
+                        && !native_ids.iter().any(|id| desktop::matches(&d.track.app, id))
+                });
+                if p.and_then(|d| d.detail(op)).is_none() {
+                    failed(());
+                }
+                sampled = None;
+            }
             if let Cmd::Desktop(key, button) = cmd {
+                sampled = None;
                 let player = desktops.iter_mut().find(|d| {
                     d.track.desktop_target == Some(key)
                         && last.as_ref().is_some_and(|t| t.desktop_target == Some(key) && t.app == d.track.app)
@@ -448,7 +514,7 @@ pub fn start_with_feedback(post: Post<Option<Track>>, post_players: Post<Vec<Pla
                 picked = None;
             }
             let target = last.as_ref().map(|t| &t.app);
-            let transport = matches!(cmd, Cmd::Toggle | Cmd::Prev | Cmd::Next | Cmd::Seek(_));
+            let transport = matches!(cmd, Cmd::Mode | Cmd::Shuffle | Cmd::Toggle | Cmd::Prev | Cmd::Next | Cmd::Seek(_));
             if matches!(cmd, Cmd::Sessions | Cmd::Other | Cmd::Players) || watch.is_none() && !all.is_empty() {
                 let chosen = picked.as_ref().and_then(|p| all.iter().find(|s| name(s) == *p).cloned()).or_else(|| manager.as_ref()?.GetCurrentSession().ok()).or_else(|| all.first().cloned());
                 let same = matches!((&watch, &chosen), (Some(w), Some(c)) if w.session == *c);
@@ -465,6 +531,26 @@ pub fn start_with_feedback(post: Post<Option<Track>>, post_players: Post<Vec<Pla
                         Cmd::Toggle => s.TryTogglePlayPauseAsync().map(|_| ()),
                         Cmd::Next => s.TrySkipNextAsync().map(|_| ()),
                         Cmd::Prev => s.TrySkipPreviousAsync().map(|_| ()),
+                        Cmd::Mode => {
+                            use windows::Media::MediaPlaybackAutoRepeatMode as Repeat;
+                            let next = match last.as_ref().and_then(|t| t.details.mode) {
+                                Some(Mode::List) => Repeat::Track,
+                                Some(Mode::One) => Repeat::None,
+                                _ => Repeat::List,
+                            };
+                            if !s.TryChangeAutoRepeatModeAsync(next).and_then(|a| a.join()).unwrap_or(false) {
+                                failed(());
+                            }
+                            Ok(())
+                        }
+                        Cmd::Shuffle => {
+                            if let Some(active) = last.as_ref().and_then(|t| t.details.shuffle) {
+                                if !s.TryChangeShuffleActiveAsync(!active).and_then(|a| a.join()).unwrap_or(false) {
+                                    failed(());
+                                }
+                            }
+                            Ok(())
+                        }
                         Cmd::Seek(t) => seek(s, t),
                         _ => Ok(()),
                     };
@@ -482,6 +568,17 @@ pub fn start_with_feedback(post: Post<Option<Track>>, post_players: Post<Vec<Pla
             }
             let native = watch.as_ref().and_then(|w| read(&w.session, &song, ids.len()).ok().flatten()).filter(|t| !t.title.trim().is_empty());
             let mut now = select(native, &extras, picked.as_deref(), ids.len(), last.as_ref());
+            if let Some(t) = now.as_mut().filter(|t| expanded && t.desktop_target.is_some()) {
+                let at = Instant::now();
+                let key = (t.desktop_target, t.title.clone(), t.artist.clone());
+                if sampled.as_ref().is_none_or(|(id, until, _)| *id != key || *until <= at) {
+                    let details = desktops.iter().find(|d| d.track.desktop_target == t.desktop_target).and_then(|d| d.detail(desktop::Op::Read)).unwrap_or_default();
+                    sampled = Some((key, at + Duration::from_millis(2200), details));
+                }
+                if let Some((_, _, details)) = &sampled {
+                    t.details = *details;
+                }
+            }
             if let (Some(prev), Some(t)) = (&last, &mut now) {
                 if t.desktop.is_some() && prev.desktop.is_some() && t.app == prev.app && t.title == prev.title && t.artist == prev.artist && t.playing == prev.playing {
                     t.at = prev.at;

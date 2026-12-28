@@ -125,11 +125,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             let t = st.track.as_mut()?;
             t.app = std::env::var("SMOOTH_RENDER_PLAYER").unwrap_or_else(|_| "cloudmusic.exe".into());
             t.desktop = Some("网易云音乐");
-            t.desktop_target = Some(os::media::DesktopTarget { pid: 1, window: 1 });
+            use smooth_platform::media::{DesktopTarget, Mode};
+            t.desktop_target = Some(DesktopTarget { window: 1, pid: 1 });
+            t.details.mode = Some(Mode::List);
+            t.details.fraction = Some(0.43);
             t.artist = "The Quiet Hours".into();
             t.cover = None;
             st.cover = None;
-            t.duration = 0.;
+            t.duration = 212.266;
             t.timeline_valid = false;
             t.sources = 1;
             t.can_seek = false;
@@ -143,6 +146,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
         }
         "home" => What::Home,
+        "settings-liquid" => {
+            st.cfg.look.glass = smooth_core::config::Glass::Liquid;
+            What::Settings(Page::Look)
+        }
+        "settings-compat" => {
+            st.cfg.look.glass = smooth_core::config::Glass::Live;
+            st.cfg.look.tint = 0.95;
+            st.look.transparency = false;
+            st.look.animations = false;
+            What::Settings(Page::Look)
+        }
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;
@@ -384,7 +398,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             }
             _ => {}
         }
-        let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let mut ctx = Ctx { flat: false, apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let whole = list.is_empty();
         let parts: Vec<(What, Rect)> = if whole {
             layout::islands(&st, sh, &mut ctx, None).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
@@ -405,13 +419,13 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 let (w, h) = ((r.w * scale).ceil() as u32, (r.h * scale).ceil() as u32);
                 let bgra = gfx.offscreen(w, h, scale, |p| {
                     p.inner(rect(0.0, 0.0, r.w, r.h), |p| {
-                        let mut ui = Ui::new(p, &st, ctx);
+                        let mut ui = Ui::new(p, &st, &st.pal, ctx);
                         views::draw(&mut ui, &what);
                         out = ui.out;
                     });
                     if let Some((a, h)) = out.body {
                         p.clip(a);
-                        p.inner(rect(a.x, a.y, a.w, h), |p| views::body(&mut Ui::new(p, &st, ctx), &what));
+                        p.inner(rect(a.x, a.y, a.w, h), |p| views::body(&mut Ui::new(p, &st, &st.pal, ctx), &what));
                         p.unclip();
                     }
                 })?;
@@ -478,7 +492,7 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     let mut out = Out::default();
     p.inner(r, |p| {
-        let mut ui = Ui::new(p, st, ctx);
+        let mut ui = Ui::new(p, st, &st.pal, ctx);
         views::draw(&mut ui, w);
         out = ui.out;
         if let Some((r, q)) = out.ring {
@@ -505,7 +519,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         if let Some((r, h)) = out.body {
             p.clip(r);
             p.inner(rect(r.x, r.y, r.w, h), |p| {
-                let mut ui = Ui::new(p, st, ctx);
+                let mut ui = Ui::new(p, st, &st.pal, ctx);
                 views::body(&mut ui, w);
                 let o = ui.out;
                 if let Some((r, q)) = o.ring {
@@ -522,7 +536,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let mut ctx = Ctx { flat: false, apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
         None => (1920.0, 130.0),
         Some(x) => {
@@ -554,6 +568,56 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         }
     })?;
     Ok((pw, ph, px))
+}
+
+// The live shell owns a single compositor thread. In tests, keep independent
+// WinRT queues from tearing down while another fixture is still painting.
+#[cfg(test)]
+pub(crate) fn test_dispatcher() -> Result<(std::sync::MutexGuard<'static, ()>, windows::System::DispatcherQueueController)> {
+    static GRAPHICS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let guard = GRAPHICS.lock().unwrap_or_else(|err| err.into_inner());
+    let options = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+    let queue = unsafe { CreateDispatcherQueueController(options)? };
+    Ok((guard, queue))
+}
+
+#[test]
+fn player_and_sponsor_controls() -> Result<()> {
+    let (_guard, _queue) = test_dispatcher()?;
+    let gfx = Gfx::new()?;
+    let mut st = demo(false, None, None);
+    pick(&mut st, "desktop-music").unwrap();
+    let ctx = Ctx { flat: false, apps: 10, monitor: 1, w: 1920., h: 1080. };
+    gfx.offscreen(640, 900, 1., |p| {
+        let home = view(p, &st, ctx, &What::Home, rect(0., 0., 456., 900.));
+        let sliders: Vec<_> = home.spots.iter().filter(|s| matches!(s.act, Act::Slide(_))).collect();
+        assert_eq!(sliders.len(), 1);
+        assert!(matches!(sliders[0].act, Act::Slide(Slide::App(_))));
+        let controls = home.spots.iter().filter(|s| matches!(s.act, Act::Media(_)));
+        assert!(controls.clone().count() >= 4);
+        for s in controls {
+            assert!(s.r.bottom() <= sliders[0].r.y || s.r.right() <= sliders[0].r.x || s.r.x >= sliders[0].r.right());
+        }
+        let mut ui = Ui::new(p, &st, &st.pal, ctx);
+        views::body(&mut ui, &What::Settings(Page::About));
+        let buttons = ui
+            .out
+            .spots
+            .iter()
+            .filter_map(|s| match &s.act {
+                Act::Url(url) => Some((url.as_str(), s.r)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        for url in ["https://ifdian.net/a/Walifun", "https://ko-fi.com/walifun", "https://smoothu.walifun.com"] {
+            let (_, r) = buttons.iter().find(|(u, _)| *u == url).unwrap();
+            assert!(r.x >= 0. && r.right() <= 640.);
+            for (other, b) in &buttons {
+                assert!(*other == url || b.right() <= r.x || r.right() <= b.x);
+            }
+        }
+    })?;
+    Ok(())
 }
 
 /// A made-up day, so that every view has something to show.
@@ -656,6 +720,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         app: "MSEdge".into(),
         desktop: None,
         desktop_target: None,
+        details: Default::default(),
         title: "Northern Lights".into(),
         artist: "The Quiet Hours".into(),
         cover: Some(cover),

@@ -1,6 +1,8 @@
 # Smooth U Arke
 
-**Windows 11 x64 悬浮任务栏与开始菜单 · 0.6.11**
+**Windows 11 x64 悬浮任务栏与开始菜单 · 0.6.12**
+
+本版同步 [Smooth U 0.6.1](CHANGELOG.md)，新增液态玻璃、按应用设置平滑滚动、无线外设电量和低电量提醒。独立音乐面板与主页共用双排控制，可根据播放器支持情况切换播放模式，取消了进度条。
 
 本机版本可在「设置 → 快捷键」开启「使用 Rust 系统工具」，将截图、计算器、终端、磁盘、看图、PDF 与窗口平铺接入 Smooth。详见[本机桌面工具](docs/Arke.md#本机桌面工具)。
 
@@ -16,8 +18,8 @@
 
 | 使用方式 | 如何启动 | 启动后的变化 |
 | --- | --- | --- |
-| 便携试用 | 完整解压 `Smooth-U-Arke-0.6.11-Windows-x64.zip`，双击 **先试用.cmd** | 保留 Windows 任务栏、托盘和系统快捷键，不设置开机自启。适合需要保留 Argus 监控条的用户。 |
-| 普通模式 | 运行 `Smooth-U-Arke-0.6.11-Setup-x64.exe` 并选择「安装并启动」，或直接打开便携目录中的 `Smooth U Arke.exe` | 默认隐藏 Windows 任务栏，附着在上面的 Argus 监控条也会隐藏。可在「设置 → 常规」关闭「替换任务栏」。 |
+| 便携试用 | 完整解压 `Smooth-U-Arke-0.6.12-Windows-x64.zip`，双击 **先试用.cmd** | 保留 Windows 任务栏、托盘和系统快捷键，不设置开机自启。适合需要保留 Argus 监控条的用户。 |
+| 普通模式 | 运行 `Smooth-U-Arke-0.6.12-Setup-x64.exe` 并选择「安装并启动」，或直接打开便携目录中的 `Smooth U Arke.exe` | 默认隐藏 Windows 任务栏，附着在上面的 Argus 监控条也会隐藏。可在「设置 → 常规」关闭「替换任务栏」。 |
 
 **切换模式前先在「设置 → 关于」选择「退出」**，否则再次启动只会打开已有实例的设置。如果 Windows 任务栏没有恢复，双击便携包中的 **退出并恢复任务栏.cmd**。安装版用户也可以在程序退出后，从安装目录的 PowerShell 运行 `& '.\Smooth U Arke.exe' --restore`。
 
@@ -41,7 +43,7 @@
 
 ### 网易云音乐
 
-- **最小化后也能切歌和暂停**。Smooth U 通过 Windows 辅助功能调用已有的播放按钮。只有点击「打开」才会主动唤起播放器。若客户端改版后按钮无法识别，可直接打开播放器操作。
+- **最小化后也能切歌和暂停**。Smooth U 通过 Windows 辅助功能调用已有的播放按钮。切歌和暂停不会主动唤起播放器。若客户端改版后按钮无法识别，可直接打开播放器操作。
 - **音量滑块**只调整默认输出设备上该播放器的应用音量，系统主音量保持不变。若播放器使用其他输出设备，滑块可能不可用。
 - **封面**优先使用播放器提供的图片。缺图时按歌名和歌手只读查找网易云本机的播放历史、曲库和播放队列，在切歌后 30 秒内分次重试。旧曲目的查询结果会被丢弃，找不到匹配图片时显示播放器图标。
 - 播放器未提供标准媒体状态时，Smooth U 根据窗口标题和音频信号**判断播放状态**。暂停可能稍有延迟，停止后若标题仍保留曲名，组件可能继续显示为暂停。
@@ -76,6 +78,6 @@ cargo build --locked --release -p smooth-shell
 
 试用和普通模式共用 `%LOCALAPPDATA%\Smooth U Arke`，与上游版的数据目录分开。定制版未签名，已关闭上游在线升级。更新时请使用新版定制包或重新构建。
 
-本项目基于 [Walifun/Smooth-U 0.6.0](https://github.com/Walifun/Smooth-U/tree/5d1769d198c5dd83fd101d46ad4ba8527323095b)，源自 [fursonek/smooth](https://github.com/fursonek/smooth)。感谢原作者和各位贡献者。[上游更新记录](CHANGELOG.md) · [架构设计](docs/DESIGN.md) · [参与开发](CONTRIBUTING.md)
+本项目基于 [Walifun/Smooth-U 0.6.1](https://github.com/Walifun/Smooth-U/tree/7dde86e3be61da67ff6dcde29c3cfd51077fd898)，源自 [fursonek/smooth](https://github.com/fursonek/smooth)。感谢原作者和各位贡献者。[上游更新记录](CHANGELOG.md) · [架构设计](docs/DESIGN.md) · [参与开发](CONTRIBUTING.md)
 
 项目整体采用 [GPL-3.0-only](LICENSE)。`motion`、`shapes`、`compose` 保留 MIT 或 Apache-2.0 双许可。天气数据由 [Open-Meteo](https://open-meteo.com/) 提供，遵循 CC BY 4.0。Windows 是 Microsoft 的商标。

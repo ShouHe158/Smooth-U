@@ -8,7 +8,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
-use smooth_core::i18n::{chinese, plural, short_date, span, tr};
+use smooth_core::i18n::{chinese, plural, span, tr};
 use smooth_core::{rect, Rect};
 
 pub const H: f32 = 40.0;
@@ -22,33 +22,33 @@ pub const SHOT_ROUND: f32 = 10.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 
 /// Lays things out from left to right. Without a painter it only measures.
-struct Flow<'u, 'a, 'p> {
-    ui: Option<&'u mut Ui<'a, 'p>>,
-    sh: &'u Shared,
-    c: Palette,
-    x: f32,
-    h: f32,
+pub(super) struct Flow<'u, 'a, 'p> {
+    pub(super) ui: Option<&'u mut Ui<'a, 'p>>,
+    pub(super) sh: &'u Shared,
+    pub(super) c: Palette,
+    pub(super) x: f32,
+    pub(super) h: f32,
 }
 impl<'a, 'p> Flow<'_, 'a, 'p> {
-    fn add(&mut self, w: f32, f: impl FnOnce(&mut Ui<'a, 'p>, Rect)) {
+    pub(super) fn add(&mut self, w: f32, f: impl FnOnce(&mut Ui<'a, 'p>, Rect)) {
         let r = rect(self.x, 0.0, w, self.h);
         if let Some(ui) = &mut self.ui {
             f(ui, r);
         }
         self.x += w;
     }
-    fn gap(&mut self, w: f32) {
+    pub(super) fn gap(&mut self, w: f32) {
         self.x += w;
     }
-    fn text(&mut self, s: &str, size: f32, weight: u16, col: Color) {
+    pub(super) fn text(&mut self, s: &str, size: f32, weight: u16, col: Color) {
         self.sized(s, s, size, weight, col);
     }
     /// Text in the space `like` would take, so that the island does not twitch with every digit.
-    fn sized(&mut self, s: &str, like: &str, size: f32, weight: u16, col: Color) {
+    pub(super) fn sized(&mut self, s: &str, like: &str, size: f32, weight: u16, col: Color) {
         let w = self.sh.measure(s, size, weight, None).0.max(self.sh.measure(like, size, weight, None).0).ceil() + 1.0;
         self.add(w, |ui, r| ui.text(s, r, size, weight, col));
     }
-    fn icon(&mut self, glyph: char, size: f32, col: Color) {
+    pub(super) fn icon(&mut self, glyph: char, size: f32, col: Color) {
         self.add(size + 2.0, |ui, r| ui.p.icon(glyph, r, size, col));
     }
 }
@@ -139,6 +139,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Music => w("Music"),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
+        Island::Charge => w("Device charge"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
@@ -188,21 +189,26 @@ pub fn speed(v: f64) -> String {
     format!("{}{}", bytes(v as u64), tr("/s"))
 }
 
+pub(super) const GAUGE: f32 = 24.0;
+pub(super) const GAUGE_GAP: f32 = 7.0;
 fn gauge(f: &mut Flow, v: f32, glyph: char) {
+    let fill = load_color(&f.c, v);
+    ringed(f, v, fill, glyph);
+}
+pub(super) fn ringed(f: &mut Flow, v: f32, fill: Color, glyph: char) {
     let c = f.c;
-    f.add(24.0, |ui, r| {
-        ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, load_color(&c, v), c.track);
+    f.add(GAUGE, |ui, r| {
+        ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, fill, c.track);
         ui.p.icon(glyph, r, 10.0, c.dim);
     });
 }
 
-pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
+pub(super) fn sky_glyph(s: Sky, day: bool) -> &'static str {
     match s {
         Sky::Clear if day => "☀️",
         Sky::Clear => "🌙",
         Sky::Partly if day => "⛅",
-        Sky::Partly | Sky::Cloudy => "☁️",
-        Sky::Fog => "🌫️",
+        Sky::Partly | Sky::Cloudy | Sky::Fog => "☁️",
         Sky::Rain => "🌧️",
         Sky::Snow => "🌨️",
         Sky::Storm => "⛈️",
@@ -223,9 +229,11 @@ pub fn net_glyph(st: &State) -> char {
     }
 }
 pub fn volume_glyph(st: &State) -> char {
-    let s = &st.sound;
-    match (s.volume * 100.0) as u32 {
-        _ if s.muted => g::MUTE,
+    level_glyph(st.sound.volume, st.sound.muted)
+}
+pub fn level_glyph(level: f32, muted: bool) -> char {
+    match (level * 100.0) as u32 {
+        _ if muted => g::MUTE,
         0 => g::VOLUME[0],
         1..=33 => g::VOLUME[1],
         34..=66 => g::VOLUME[2],
@@ -284,6 +292,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, mini: bool) {
         Island::Music => return music(f, st, ctx),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
+        Island::Charge => return super::charge::charge_rings(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);
@@ -369,7 +378,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, mini: bool) {
                 let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
                 chunk(f, tr("Clock"), now, Act::Toggle(What::Clock), &mut |f| {
                     if !mini || small.date {
-                        f.text(&short_date(day), 13.0, 400, c.dim);
+                        f.text(&st.date(day, st.cfg.general.date), 13.0, 400, c.dim);
                         if time {
                             f.gap(7.0);
                         }

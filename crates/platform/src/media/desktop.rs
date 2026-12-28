@@ -3,6 +3,7 @@
 mod netease;
 use super::{Button, DesktopTarget, Track};
 use crate::{audio::MusicOutput, util, wins};
+pub(super) use netease::Op;
 use std::time::{Duration, Instant};
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM};
@@ -45,6 +46,7 @@ fn track(exe: &str, title: String, artist: String, playing: bool) -> Track {
         app: exe.to_owned(),
         desktop: brand(exe),
         desktop_target: None,
+        details: Default::default(),
         title,
         artist,
         playing,
@@ -112,7 +114,7 @@ impl Desktop {
     }
 
     pub(super) fn request(&mut self, button: Button) -> bool {
-        if !netease::request(self, button) {
+        if netease::request(self, netease::Op::Press(button)).is_none() {
             return false;
         }
         if matches!(button, Button::Play | Button::Pause) {
@@ -122,6 +124,9 @@ impl Desktop {
         true
     }
 
+    pub(super) fn detail(&self, op: Op) -> Option<super::Details> {
+        netease::request(self, op)
+    }
     fn accepts(&self, pid: u32, exe: &str, main: bool) -> bool {
         main && pid != 0 && pid == self.pid && cloud_music(exe) && self.track.app.eq_ignore_ascii_case(exe) && self.track.desktop == Some("网易云音乐")
     }
@@ -154,6 +159,15 @@ pub(super) fn scan(previous: &[Desktop]) -> Vec<Desktop> {
     for x in previous {
         if !audio.iter().any(|a| a.pid == x.pid) && wins::exists(x.window) && util::process_path(x.pid).as_ref() == Some(&x.track.app) {
             audio.push(MusicOutput { pid: x.pid, exe: x.track.app.clone(), active: false, signal: None });
+        }
+    }
+    // A paused client may not have created an audio session yet.
+    if !audio.iter().any(|a| cloud_music(&a.exe)) {
+        if let Ok(h) = unsafe { windows::Win32::UI::WindowsAndMessaging::FindWindowW(windows::core::w!("OrpheusBrowserHost"), None) } {
+            let pid = wins::pid(h);
+            if let Some(exe) = util::process_path(pid).filter(|path| cloud_music(path)) {
+                audio.push(MusicOutput { pid, exe, active: false, signal: None });
+            }
         }
     }
     if audio.is_empty() {
@@ -280,6 +294,23 @@ mod tests {
         let other = r"D:\Music\QQMusic.exe";
         player.track = track(other, "Song".into(), "Artist".into(), true);
         assert!(!player.accepts(42, other, true));
+    }
+
+    #[test]
+    fn transport_buttons_never_fall_through_to_another_player() {
+        use crate::media::Cmd;
+        let mut local = track("cloudmusic.exe", "Song".into(), "Artist".into(), false);
+        assert_eq!(local.buttons(), [None; 3]);
+        let id = DesktopTarget { window: 23, pid: 42 };
+        local.desktop_target = Some(id);
+        assert_eq!(local.buttons(), [Button::Previous, Button::Play, Button::Next].map(|b| Some(Cmd::Desktop(id, b))));
+        local.playing = true;
+        assert_eq!(local.buttons()[1], Some(Cmd::Desktop(id, Button::Pause)));
+        local.desktop_target = None;
+        local.desktop = None;
+        local.can_prev = false;
+        local.can_next = true;
+        assert_eq!(local.buttons(), [None, Some(Cmd::Toggle), Some(Cmd::Next)]);
     }
 
     #[test]

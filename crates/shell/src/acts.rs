@@ -58,6 +58,11 @@ impl App {
             }
             Act::Extract(id) => self.edit_folder(&id, false),
             Act::Ungroup(id) => self.edit_folder(&id, true),
+            Act::Program(a) => {
+                self.st.program = a;
+                self.try_wheel();
+                self.dirty |= topic::VIEW;
+            }
             Act::ShowDesktop => self.toggle_desktop(),
             Act::SelectIsland(i) => self.select_island(i),
             Act::MoveIsland(step) => self.move_selected(step),
@@ -238,10 +243,19 @@ impl App {
                 }
             }
             Act::NoteOpen(id) => {
-                let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
+                let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note).filter(|n| n.id == id)).cloned();
+                if let Some(clicked) = note.as_ref().filter(|n| n.is_chrome_click()) {
+                    if self.st.toast.as_ref().is_some_and(|t| t.note.id == id) {
+                        self.st.toast = None;
+                        self.dirty |= topic::NOTES;
+                    }
+                    self.close(false);
+                    self.to.notes(notify::Cmd::ActivateChrome(Box::new(clicked.clone())));
+                    return;
+                }
                 self.dismiss(id);
                 match note {
-                    Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
+                    Some(notify::Note { link: Some(notify::Target::Url(l)), .. }) => self.act(Act::Url(l), at),
                     Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
                     _ => {}
                 }
@@ -676,6 +690,11 @@ impl App {
                 } else if !from.is_empty() {
                     self.say(tr("There is no such file"), &from);
                 }
+            }
+            Field::Program => {
+                clear(self);
+                self.set_field(None);
+                self.set(|c| c.scroll.list(&text));
             }
             Field::Name | Field::Font | Field::Github => self.set_field(None),
         }

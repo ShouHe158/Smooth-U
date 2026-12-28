@@ -49,10 +49,23 @@ choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
-choice!(Glass { Live, Wallpaper, Solid });
+choice!(Glass { Live, Wallpaper, Solid, Liquid });
+choice!(GlassResolution { Balanced, Original, Fast, Economy });
+impl GlassResolution {
+    pub fn divisor(self) -> u32 {
+        match self {
+            Self::Original => 3,
+            Self::Balanced => 4,
+            Self::Fast => 5,
+            Self::Economy => 6,
+        }
+    }
+}
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
+choice!(DateStyle { Weekday, DayMonth, MonthDay });
+choice!(Reach { Listed, Others });
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Size { Normal, Small, Large, Larger });
@@ -107,6 +120,7 @@ pub enum Island {
     Tray,
     #[serde(rename = "desktop", alias = "show-desktop")]
     ShowDesktop,
+    Charge,
 }
 
 impl Island {
@@ -125,6 +139,7 @@ impl Island {
         Island::Wallpaper,
         Island::Tray,
         Island::ShowDesktop,
+        Island::Charge,
     ];
     /// Protected from overflow when present. The pill has its own visibility switch.
     pub fn fixed(self) -> bool {
@@ -146,6 +161,7 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub scroll: Scroll,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -166,6 +182,7 @@ pub struct General {
     /// Win+V opens our list of copied things.
     pub clips_key: bool,
     pub clock: Clock,
+    pub date: DateStyle,
     pub week_starts_monday: bool,
     pub welcomed: bool,
     /// Ask GitHub for new versions.
@@ -177,8 +194,13 @@ pub struct General {
 pub struct Look {
     pub theme: Theme,
     pub glass: Glass,
-    /// 0.3 (clear) – 0.95 (nearly solid).
+    pub glass_resolution: GlassResolution,
+    /// 0 (nothing) – 0.95 (nearly solid).
     pub tint: f32,
+    pub blur: f32,
+    pub bend: f32,
+    pub fringe: f32,
+    pub flex: f32,
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
@@ -282,6 +304,7 @@ pub struct SearchCfg {
 #[serde(default)]
 pub struct Alerts {
     pub do_not_disturb: bool,
+    pub low_charge: bool,
     pub in_pill: bool,
     pub codes: bool,
     pub seconds: u32,
@@ -324,6 +347,35 @@ pub struct Ai {
     pub accounts: BTreeMap<String, Seat>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Feel {
+    pub step: f64,
+    pub step_sideways: f64,
+    pub friction: f64,
+    pub boost: f64,
+    pub soften_ms: f64,
+    pub shift_sideways: bool,
+    pub reverse: bool,
+    pub reverse_sideways: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Scroll {
+    pub on: bool,
+    pub reach: Reach,
+    pub apps: Vec<String>,
+    pub except: Vec<String>,
+    pub boost_window_ms: f64,
+    pub boost_curve: f64,
+    pub max_speed: f64,
+    pub stop_speed: f64,
+    pub at_once: f64,
+    pub feel: Feel,
+    pub own: BTreeMap<String, Feel>,
+}
+
 impl Default for General {
     fn default() -> Self {
         Self {
@@ -338,18 +390,27 @@ impl Default for General {
             media_keys: false,
             clips_key: false,
             clock: Clock::Auto,
+            date: DateStyle::Weekday,
             week_starts_monday: true,
             welcomed: false,
             updates: false,
         }
     }
 }
+impl Look {
+    pub const THICKEST: f32 = 0.95;
+}
 impl Default for Look {
     fn default() -> Self {
         Self {
             theme: Theme::Auto,
             glass: Glass::Live,
+            glass_resolution: GlassResolution::default(),
             tint: 0.62,
+            blur: 1.,
+            bend: 1.,
+            fringe: 1.,
+            flex: 1.,
             accent: String::new(),
             font: String::new(),
             style: MotionStyle::Springy,
@@ -484,7 +545,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: false, codes: false, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { low_charge: false, do_not_disturb: false, in_pill: false, codes: false, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
     }
 }
 impl Default for Games {
@@ -495,6 +556,28 @@ impl Default for Games {
 impl Default for Ai {
     fn default() -> Self {
         Self { t3: false, claude: false, codex: false, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+    }
+}
+impl Default for Feel {
+    fn default() -> Self {
+        Self { step: 1.25, step_sideways: 1.15, friction: 7.2, boost: 2.0, soften_ms: 20.0, shift_sideways: true, reverse: false, reverse_sideways: false }
+    }
+}
+impl Default for Scroll {
+    fn default() -> Self {
+        Self {
+            on: false,
+            reach: Reach::Listed,
+            apps: ["chrome.exe", "msedge.exe", "brave.exe", "firefox.exe"].map(String::from).to_vec(),
+            except: vec![],
+            boost_window_ms: 115.0,
+            boost_curve: 1.6,
+            max_speed: 4000.0,
+            stop_speed: 23.0,
+            at_once: 0.35,
+            feel: Feel::default(),
+            own: BTreeMap::new(),
+        }
     }
 }
 impl Ai {
@@ -538,6 +621,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            scroll: section(&t, "scroll"),
         };
         // Before 0.6.10, disabling Music hid both widgets, even if
         // idle_clipboard was still true. Do not reveal a preview on upgrade.
@@ -579,6 +663,8 @@ impl Config {
             }
         }
         self.bar.repair_positions();
+        self.scroll.repair();
+        crate::knob::Knob::ALL.iter().for_each(|k| k.repair(&mut self.look));
         self.bar.hide_delay_ms = self.bar.hide_delay_ms.min(3000);
         let shadow = &mut self.bar.shadow;
         shadow.opacity = shadow.opacity.min(100);
@@ -592,7 +678,7 @@ impl Config {
             f.retain(|id| pins.contains(id) && assigned.insert(id.clone()));
             f.len() >= 2
         });
-        self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0., Look::THICKEST) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -701,6 +787,26 @@ mod tests {
         let changed = Config::parse("[general]\nprefer_arke = false\nwin_key = true");
         assert!(!changed.general.prefer_arke && changed.general.win_key);
         assert_eq!(changed, Config::parse(&toml::to_string(&changed).unwrap()));
+    }
+    #[test]
+    fn arke_profile_keeps_existing_settings_when_new_options_are_missing() {
+        let mut c = Config::parse(concat!(
+            "[general]\nprefer_arke=true\nsystem_tools=true\n",
+            "[bar]\nshow_music=false\nshow_recent_copy=true\n",
+            "[feeds]\nclipboard=true\n[alerts]\nshots=false\n[look]\ntint=0.45",
+        ));
+        assert!(c.general.prefer_arke && c.general.system_tools);
+        assert!(!c.bar.show_music && c.copy_preview_enabled());
+        assert!(c.bar.order.contains(&Island::Music));
+        assert!(!(c.reads_notifications() || c.alerts.shots || c.alerts.low_charge || c.scroll.on || c.general.updates));
+        assert_eq!(c.look.tint, 0.45);
+        assert_eq!(c.look.glass_resolution, GlassResolution::Balanced);
+        c.alerts.low_charge = true;
+        c.bar.order.push(Island::Charge);
+        c.scroll.on = true;
+        c.look.glass = Glass::Liquid;
+        c.repair();
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]
     fn round_trip() {

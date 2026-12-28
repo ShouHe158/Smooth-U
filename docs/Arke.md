@@ -1,6 +1,12 @@
-# Smooth U Arke 0.6.11
+# Smooth U Arke 0.6.12
 
-这是基于 [Walifun/Smooth-U](https://github.com/Walifun/Smooth-U/tree/5d1769d198c5dd83fd101d46ad4ba8527323095b) 的 Windows 11 x64 定制版。程序未签名，保留上游 GPL-3.0-only 许可。Arke 需要单独安装。
+这是基于 [Walifun/Smooth-U](https://github.com/Walifun/Smooth-U/tree/7dde86e3be61da67ff6dcde29c3cfd51077fd898) 的 Windows 11 x64 定制版。程序未签名，保留上游 GPL-3.0-only 许可。Arke 需要单独安装。
+
+## 0.6.12 新选项
+
+- 在「设置 → 外观 → 玻璃效果」选择「液态玻璃」。如果动画卡顿，可降低玻璃背景分辨率或切回「实时」。
+- 在「设置 → 滚动」开启「平滑滚动」，按应用设置速度和惯性。默认关闭。试用模式会保存设置，进入普通模式后生效。
+- 在「设置 → 悬浮栏 → 悬浮栏组件」开启「设备电量」，可在通知设置中开启「低电量提醒」。电量读数取决于外设和驱动支持。
 
 ## 本机桌面工具
 
@@ -32,9 +38,9 @@
 
 开始播放时，悬浮栏显示歌名和歌手，长歌名可滚动显示。暂停时保留曲目信息，停止播放或退出播放器后隐藏音乐控件。网易云音乐未提供标准播放状态时，Smooth U 会参考窗口标题和音频会话判断。停止后如果窗口仍保留曲名，组件可能会把停止当作暂停。
 
-点击曲目信息展开音乐面板。支持的播放器可使用「上一首」「播放／暂停」「下一首」。对于未接入 Windows 媒体控制的网易云音乐客户端，Smooth U 通过 Windows 辅助功能直接调用正在运行的播放器中的按钮，最小化时也能控制。只有点击「打开」才会主动唤起播放器。
+点击曲目信息展开双排音乐面板。上排显示曲目和可用的播放模式，下排提供切歌、播放／暂停、静音和应用音量。本版跟随上游移除了进度条。对于未接入 Windows 媒体控制的网易云音乐客户端，Smooth U 通过 Windows 辅助功能直接调用正在运行的播放器中的按钮，最小化时也能控制。
 
-执行命令前，Smooth U 会核对网易云进程、窗口和整组播放按钮。若客户端正在重载或新版界面无法识别，命令会停止。此时可手动点击「打开」操作播放器。不会发送全局快捷键，也不会通过启动另一个网易云进程重试。控件识别参考了 [EndfieldHUD 的 3.1.41 按钮样本](https://github.com/DDDuoDuo/EndfieldHUD/blob/main/windows/tests/fixtures/now-playing-netease-tree.json) 和 [Melos 的后台播控方案](https://github.com/Yourkaikai/Melos/blob/main/src/AFMediaBar/Classes/Services/Media/NetEaseTransport.cs)。
+执行命令前，Smooth U 会核对网易云进程、窗口和整组播放按钮。若客户端正在重载或新版界面无法识别，命令会停止。此时可直接打开播放器操作。不会发送全局快捷键，也不会通过启动另一个网易云进程重试。控件识别参考了 [EndfieldHUD 的 3.1.41 按钮样本](https://github.com/DDDuoDuo/EndfieldHUD/blob/main/windows/tests/fixtures/now-playing-netease-tree.json) 和 [Melos 的后台播控方案](https://github.com/Yourkaikai/Melos/blob/main/src/AFMediaBar/Classes/Services/Media/NetEaseTransport.cs)。
 
 网易云音乐暂停后，Windows 可能仍将其音频会话标为活跃。Smooth U 会结合该应用的音量表更新播放状态。直接在网易云里暂停可能需要几秒才会反映到悬浮栏，曲目中较长的无声片段也可能被识别为暂停。
 
@@ -50,13 +56,13 @@
 
 ## 使用单文件安装包
 
-双击 `Smooth-U-Arke-0.6.11-Setup-x64.exe`，确认安装位置后点「安装并启动」。向导会退出正在运行的同名便携版，将程序安装到当前用户的 `%LOCALAPPDATA%\Programs\Smooth U Arke`，创建开始菜单快捷方式并进入普通模式。沿用便携版设置，首次安装默认不开机自启。需要卸载时，在 Windows「设置 → 应用 → 已安装的应用」里找到 Smooth U Arke。
+双击 `Smooth-U-Arke-0.6.12-Setup-x64.exe`，确认安装位置后点「安装并启动」。向导会退出正在运行的同名便携版，将程序安装到当前用户的 `%LOCALAPPDATA%\Programs\Smooth U Arke`，创建开始菜单快捷方式并进入普通模式。沿用便携版设置，首次安装默认不开机自启。需要卸载时，在 Windows「设置 → 应用 → 已安装的应用」里找到 Smooth U Arke。
 
 普通模式下，点击悬浮栏上的网络、音量或电池图标，从「快捷设置 → 后台运行」查看托盘程序。右键图标可打开对应菜单，点「固定图标」可选择常驻悬浮栏的程序。也可在「设置 → 悬浮栏 → 托盘图标 → 选择」中调整。试用模式不接管 Windows 托盘。
 
 ## 使用便携包试用
 
-1. 完整解压 `Smooth-U-Arke-0.6.11-Windows-x64.zip`，双击 **先试用.cmd**。悬浮栏会出现在系统任务栏上方。这个模式保留 Windows 的任务栏、托盘、全局快捷键和桌面工作区，不会设置开机自启。
+1. 完整解压 `Smooth-U-Arke-0.6.12-Windows-x64.zip`，双击 **先试用.cmd**。悬浮栏会出现在系统任务栏上方。这个模式保留 Windows 的任务栏、托盘、全局快捷键和桌面工作区，不会设置开机自启。
 2. 在「设置 → 常规」检查「用 Arke 打开文件夹和定位文件」。开启时显示自动检测的安装路径。检测依据是 Arke 安装程序的卸载记录。
 3. 用鼠标打开 Smooth U 的开始菜单，粘贴一个现有目录的完整路径并确认，Arke 应打开新标签页。粘贴文件的完整路径时，Arke 应打开父目录并选中该文件。可以试试带空格和中文的文件名。
 4. 在「设置 → 关于」点「退出」，或双击 **退出并恢复任务栏.cmd**。切换模式前先退出已运行的实例，否则只会打开现有实例的设置。
@@ -92,7 +98,7 @@ cargo build --locked --release -p smooth-shell
 
 两个脚本都使用刚编译的 `target\release\smooth.exe`，默认输出到 `out`，并打印 SHA-256 校验值。
 
-- `package-arke.ps1` 生成 `Smooth-U-Arke-0.6.11-Windows-x64.zip`，内含程序、许可文件、试用和退出脚本，以及由本文档复制的 `使用说明.md`。
-- `build-setup-arke.ps1` 生成 `Smooth-U-Arke-0.6.11-Setup-x64.exe`。运行安装程序无需另行下载便携包。
+- `package-arke.ps1` 生成 `Smooth-U-Arke-0.6.12-Windows-x64.zip`，内含程序、许可文件、试用和退出脚本，以及由本文档复制的 `使用说明.md`。
+- `build-setup-arke.ps1` 生成 `Smooth-U-Arke-0.6.12-Setup-x64.exe`。运行安装程序无需另行下载便携包。
 
 遇到同名包或同名便携版文件夹时，脚本会停止以保留现有文件。可为两个脚本分别指定 `-Destination` 选择新的输出位置。上游的 `scripts/package.ps1` 仍使用原版文件名。
