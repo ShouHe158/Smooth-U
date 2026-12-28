@@ -250,10 +250,11 @@ impl App {
             return;
         }
         let was = std::mem::replace(&mut self.hover, hit);
+        self.try_wheel();
         // Another surface than before: that one loses its highlight.
         if let Some((w, slot, _)) = was.filter(|w| hit.is_none_or(|h| (h.0, h.1) != (w.0, w.1))) {
             if let Some(k) = self.index(w) {
-                let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, None));
+                let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| s.each(cx, |cx, p, _| p.hover(cx, None)));
                 if let Slot::Bar(i) = slot {
                     self.screens[k].lift(&self.st, i, false, self.motion);
                 }
@@ -263,7 +264,7 @@ impl App {
             }
         }
         if let Some((_, slot, place)) = hit {
-            let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
+            let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.each(cx, |cx, p, _| p.hover(cx, place)));
             if let (Slot::Bar(i), true) = (slot, was.is_none_or(|w| (w.0, w.1) != (win, slot))) {
                 self.screens[n].lift(&self.st, i, true, self.motion);
             }
@@ -431,11 +432,14 @@ impl App {
     /// What was pressed gives way and lights up at that point; `None` when it is let go.
     fn feel(&mut self, n: usize, slot: Slot, place: Place, at: Option<(f32, f32)>) {
         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
-            s.page.press(cx, place, at.map(|(x, y)| (x - s.rect.x, y - s.rect.y)))?;
-            match s.page.spot(place).and_then(|p| p.pic.as_ref()) {
-                Some(key) => s.page.poke(cx, key, if at.is_some() { Poke::Down } else { Poke::Up }),
-                None => Ok(()),
-            }
+            let point = at.map(|(x, y)| (x - s.rect.x, y - s.rect.y));
+            s.each(cx, |cx, page, _| {
+                page.press(cx, place, point)?;
+                match page.spot(place).and_then(|p| p.pic.as_ref()) {
+                    Some(key) => page.poke(cx, key, if at.is_some() { Poke::Down } else { Poke::Up }),
+                    None => Ok(()),
+                }
+            })
         });
     }
     /// A panel that has grown out of an island takes its place, but is not the bar.
@@ -517,12 +521,11 @@ impl App {
                 self.feel(n, slot, place, None);
             }
             // Pointer moves can be coalesced. Commit the actual drop point.
-            Grab::Slide(s @ (Slide::Position(..) | Slide::HideDelay | Slide::Compact | Slide::CompactInset | Slide::ShadowX | Slide::ShadowY | Slide::ShadowOpacity), r, thick)
-                if button == Button::Left =>
-            {
-                self.slide(&s, r, thick, x)
-            }
-            Grab::Slide(s, ..) => self.slide_end(&s),
+            Grab::Slide(
+                s @ (Slide::Knob(_) | Slide::Wheel(_) | Slide::Position(..) | Slide::HideDelay | Slide::Compact | Slide::CompactInset | Slide::ShadowX | Slide::ShadowY | Slide::ShadowOpacity),
+                r,
+                thick,
+            ) if button == Button::Left => self.slide(&s, r, thick, x),
             Grab::App(id, _) => self.drop_app(n, &id),
             Grab::Island(..) => {
                 self.shown.held = None;
@@ -546,7 +549,7 @@ impl App {
                     self.feel(n, slot, place, None);
                 }
             }
-            Grab::Slide(s, ..) => self.slide_end(&s),
+            Grab::Slide(..) => {}
             Grab::App(id, win) => {
                 if let Some(n) = self.index(win) {
                     self.drop_app(n, &id);
@@ -582,7 +585,7 @@ impl App {
             }
             Slide::App(exe) => {
                 for x in self.st.sound.sessions.iter_mut().filter(|x| x.exe == *exe) {
-                    x.volume = v;
+                    (x.volume, x.muted) = (v, false);
                 }
                 let _ = self.to.audio.send(audio::Cmd::Session(exe.clone(), v));
                 self.dirty |= topic::SOUND;
@@ -593,12 +596,6 @@ impl App {
                 }
                 let _ = self.to.light.send(smooth_platform::power::Cmd::Set(*m, v));
                 self.dirty |= topic::SOUND;
-            }
-            Slide::Seek => {
-                if let Some(t) = &mut self.st.track {
-                    (t.position, t.at) = (t.duration * v as f64, Instant::now());
-                    self.dirty |= topic::MEDIA;
-                }
             }
             Slide::ShadowX | Slide::ShadowY => self.set(|c| {
                 let d = ((v * 2.0 - 1.0) * smooth_core::config::BarShadow::RANGE as f32).round() as i16;
@@ -612,7 +609,12 @@ impl App {
             Slide::HideDelay => self.set(|c| c.bar.hide_delay_ms = (v * 60.0).round() as u16 * 50),
             Slide::CompactInset => self.set(|c| c.compact.inset = (v * 50.0).round() as u8),
             Slide::Compact => self.set(|c| c.compact.position = (v * 100.0).round() as u8),
-            Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::Tint => self.set(|c| c.look.tint = smooth_core::config::Look::THICKEST * v),
+            Slide::Knob(k) => self.set(|c| k.turn(c, v)),
+            Slide::Wheel(d) => {
+                let app = self.st.program.clone();
+                self.set(|c| c.scroll.change(app.as_deref(), |f| d.turn(f, v)));
+            }
             Slide::Position(island, initial) => self.set(|c| {
                 c.bar.positions.clone_from(initial);
                 c.bar.position_island(*island, (v * 100.0).round() as u8);
@@ -620,20 +622,17 @@ impl App {
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
     }
-    fn slide_end(&mut self, s: &Slide) {
-        // A song is moved once, when the finger lifts.
-        if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
-            let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));
-        }
-    }
 
     fn drag_app(&mut self, n: usize, x: f32) {
         let Grab::App(id, _) = &self.grab else { return };
         let id = id.clone();
         let scale = self.screens[n].scale;
-        let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| {
-            s.page.held = Some(id.clone());
-            s.page.carry(&id, x - s.rect.x, scale)
+        let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| {
+            let at = x - s.rect.x;
+            s.each(cx, |_, page, _| {
+                page.held = Some(id.clone());
+                page.carry(&id, at, scale)
+            })
         });
         // The others make room.
         let Some(s) = self.screens[n].surface(Slot::Bar(Island::Apps)) else { return };
@@ -649,7 +648,12 @@ impl App {
         }
     }
     fn drop_app(&mut self, n: usize, _id: &str) {
-        let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.held = None);
+        let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| {
+            s.each(cx, |_, page, _| {
+                page.held = None;
+                Ok(())
+            })
+        });
         self.dirty |= topic::APPS;
         let pins: Vec<String> = self.st.order.iter().filter(|o| self.st.pins().contains(o)).cloned().collect();
         if pins != self.st.pins() {
@@ -688,10 +692,8 @@ impl App {
             }
             return;
         }
-        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
-            let what = s.what.clone();
-            s.page.scroll(cx, &what, -delta as f32 / 120.0 * NOTCH)
-        });
+        let glide = self.trying.is_some();
+        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.each(cx, |cx, p, w| p.scroll(cx, w, -delta as f32 / 120.0 * NOTCH, glide)));
         self.hover = None;
         self.point(n, Some((x, y)));
         self.point_clip();
@@ -1024,13 +1026,13 @@ impl App {
         }
         if let Some((w, slot, _)) = self.focus.filter(|o| f.is_none_or(|n| (n.0, n.1) != (o.0, o.1))) {
             if let Some(n) = self.index(w) {
-                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.focus(cx, &s.what.clone(), None));
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.each(cx, |cx, p, w| p.focus(cx, w, None)));
             }
         }
         self.focus = f;
         if let Some((w, slot, p)) = f {
             if let Some(n) = self.index(w) {
-                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.focus(cx, &s.what.clone(), Some(p)));
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.each(cx, |cx, q, w| q.focus(cx, w, Some(p))));
                 self.focus_name = self.screens[n].spot(slot, p).map(|s| s.0.label.clone()).unwrap_or_default();
             }
         }
@@ -1051,7 +1053,6 @@ impl App {
         let Some(n) = self.index(w) else { return false };
         let Some((Act::Slide(s), v)) = self.screens[n].spot(slot, p).map(|(s, _)| (s.act.clone(), s.value)) else { return false };
         self.slide_to(&s, (v + by).clamp(0.0, 1.0));
-        self.slide_end(&s);
         true
     }
     /// After repainting: places have new numbers or are gone, and pages may be new.
@@ -1085,7 +1086,7 @@ impl App {
                 let hit = self.screens[n].hit(&self.st, x, y).map(|(s, p)| (w, s, p));
                 if hit == over {
                     if let Some((_, slot, place)) = over {
-                        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
+                        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.each(cx, |cx, p, _| p.hover(cx, place)));
                     }
                 } else {
                     self.point(n, Some((x, y)));
@@ -1358,7 +1359,6 @@ impl App {
             (Ask::Focus, _) => self.focus_on(n, slot, place),
             (Ask::Value(v), Act::Slide(x)) => {
                 self.slide_to(x, v);
-                self.slide_end(x);
             }
             (Ask::Text(t), Act::Field(f)) => {
                 self.set_field(Some(*f));

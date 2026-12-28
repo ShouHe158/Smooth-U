@@ -35,6 +35,42 @@ pub struct Sound {
     pub devices: Vec<Device>,
     pub sessions: Vec<Session>,
 }
+impl Sound {
+    /// The mixer groups by executable on the default output. A paused session is
+    /// usable, but neither system sounds nor another active player is a fallback.
+    pub fn player_session(&self, source: &str, windows: &[crate::wins::Win]) -> Option<&Session> {
+        if source.trim().is_empty() {
+            return None;
+        }
+        let mut owners = windows.iter().filter(|w| w.aumid.eq_ignore_ascii_case(source));
+        let path = if source.contains(['\\', '/']) {
+            Some(source)
+        } else if let Some(first) = owners.next() {
+            if first.exe.is_empty() || owners.any(|w| !w.exe.eq_ignore_ascii_case(&first.exe)) {
+                return None;
+            }
+            Some(first.exe.as_str())
+        } else {
+            None
+        };
+        // Without an owning window, accept only a complete executable name,
+        // stem or known media id. Partial brand matches are unsafe for writes.
+        let aliases = [("NetEase.CloudMusic", "cloudmusic.exe"), ("GoogleChrome", "chrome.exe"), ("MicrosoftEdge", "msedge.exe"), ("Mozilla.Firefox", "firefox.exe")];
+        let name = aliases.iter().find(|(id, _)| source.eq_ignore_ascii_case(id)).map_or(source, |(_, exe)| *exe);
+        let mut matches = self.sessions.iter().filter(|s| {
+            if s.exe.is_empty() {
+                return false;
+            }
+            if let Some(path) = path {
+                return s.exe.eq_ignore_ascii_case(path);
+            }
+            let file = s.exe.rsplit(['\\', '/']).next().unwrap_or_default();
+            file.eq_ignore_ascii_case(name) || file.rsplit_once('.').is_some_and(|(stem, ext)| ext.eq_ignore_ascii_case("exe") && stem.eq_ignore_ascii_case(name))
+        });
+        let first = matches.next()?;
+        matches.next().is_none().then_some(first)
+    }
+}
 #[derive(Clone, Debug)]
 pub enum Cmd {
     Refresh,
@@ -164,20 +200,39 @@ fn controls(d: &IMMDevice) -> Result<Vec<Control>> {
         Ok(out)
     }
 }
+pub(crate) struct MusicOutput {
+    pub pid: u32,
+    pub exe: String,
+    pub active: bool,
+    pub signal: Option<bool>,
+}
+
+/// Read one level from this session's mixer meter. Mute and zero app volume
+/// make a low reading ambiguous; neither is a pause command.
+fn signal(c: &IAudioSessionControl2, v: &ISimpleAudioVolume) -> Option<bool> {
+    unsafe {
+        if v.GetMute().ok()?.as_bool() || v.GetMasterVolume().ok()? <= 0.0 {
+            return None;
+        }
+        Some(c.cast::<IAudioMeterInformation>().ok()?.GetPeakValue().ok()? > 0.0)
+    }
+}
+
 /// Scan all playback endpoints: a music player can use a non-default device.
-pub(crate) fn music_outputs(accept: impl Fn(&str) -> bool) -> Result<Vec<(u32, String, bool)>> {
+pub(crate) fn music_outputs(accept: impl Fn(&str) -> bool, meter: impl Fn(&str) -> bool) -> Result<Vec<MusicOutput>> {
     let mut out = Vec::new();
     unsafe {
         let devices = enumerator()?.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
         for i in 0..devices.GetCount()? {
             let Ok(d) = devices.Item(i) else { continue };
-            for (c, _, exe) in controls(&d).unwrap_or_default() {
+            for (c, v, exe) in controls(&d).unwrap_or_default() {
                 if !accept(&exe) {
                     continue;
                 }
                 let Ok(pid) = c.GetProcessId() else { continue };
                 let active = c.GetState().is_ok_and(|x| x == AudioSessionStateActive);
-                out.push((pid, exe, active));
+                let signal = if active && meter(&exe) { signal(&c, &v) } else { None };
+                out.push(MusicOutput { pid, exe, active, signal });
             }
         }
     }
@@ -384,7 +439,7 @@ fn matches_player(source: &str, exe: &str) -> bool {
 }
 fn player_pid(source: &str) -> Option<u32> {
     let mut matches = Vec::new();
-    for (pid, exe, active) in music_outputs(|_| true).ok()? {
+    for MusicOutput { pid, exe, active, .. } in music_outputs(|_| true, |_| false).ok()? {
         if pid != 0 && active && (matches_player(source, &exe) || crate::wins::process_aumid(pid).is_some_and(|s| !s.is_empty() && source.eq_ignore_ascii_case(&s))) {
             matches.push(pid);
         }
@@ -595,6 +650,47 @@ fn fft(re: &mut [f32], im: &mut [f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mixer(paths: &[&str]) -> Sound {
+        let sessions = paths.iter().map(|&exe| Session { exe: exe.into(), volume: 0.4, muted: false, playing: true }).collect();
+        Sound { device: "speakers".into(), sessions, ..Default::default() }
+    }
+
+    #[test]
+    fn app_volume_uses_the_selected_path_even_when_paused() {
+        let mut sound = mixer(&["", r"C:\Browser\chrome.exe", r"D:\音乐\CloudMusic.exe", r"C:\Other\cloudmusic.exe"]);
+        sound.sessions[2].playing = false;
+        assert_eq!(sound.player_session(r"d:\音乐\CLOUDMUSIC.EXE", &[]), Some(&sound.sessions[2]));
+        assert_eq!(sound.player_session("Chrome", &[]), Some(&sound.sessions[1]));
+        assert!(sound.player_session(r"E:\Missing\cloudmusic.exe", &[]).is_none());
+        assert!(sound.player_session("NetEase.CloudMusic", &[]).is_none());
+        assert!(sound.player_session("CloudMusic.exe", &[]).is_none());
+        sound.sessions.pop();
+        assert_eq!(sound.player_session("NetEase.CloudMusic", &[]), Some(&sound.sessions[2]));
+        assert_eq!(sound.player_session("cloudmusic.exe", &[]), Some(&sound.sessions[2]));
+    }
+
+    #[test]
+    fn app_volume_never_guesses_an_unrelated_or_system_session() {
+        let sound = mixer(&["", r"C:\Music\cloudmusic.exe"]);
+        for id in ["", " ", "Spotify", "NetEase", "NetEase.Mail", "Other.CloudMusic.Helper"] {
+            assert!(sound.player_session(id, &[]).is_none(), "{id}");
+        }
+        assert!(Sound::default().player_session("NetEase.CloudMusic", &[]).is_none());
+    }
+
+    #[test]
+    fn app_volume_requires_an_unambiguous_owner_for_a_native_media_id() {
+        let sound = mixer(&[r"D:\Music\CloudMusic.exe", r"E:\Music\CloudMusic.exe"]);
+        let window = |exe: &str| crate::wins::Win { hwnd: 1, title: String::new(), aumid: "NetEase.CloudMusic".into(), exe: exe.into(), pid: 1, minimized: false, monitor: 0 };
+        let mut windows = [window(&sound.sessions[0].exe), window(&sound.sessions[0].exe)];
+        assert_eq!(sound.player_session("netease.cloudmusic", &windows), Some(&sound.sessions[0]));
+        windows[1] = window(&sound.sessions[1].exe);
+        assert!(sound.player_session("NetEase.CloudMusic", &windows).is_none());
+        let missing = window(r"C:\Missing\CloudMusic.exe");
+        assert!(mixer(&[&sound.sessions[0].exe]).player_session("NetEase.CloudMusic", &[missing]).is_none());
+    }
+
     #[test]
     fn player_routing() {
         assert!(matches_player("Chrome", r"C:\Browser\chrome.exe"));

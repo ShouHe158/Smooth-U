@@ -1,4 +1,8 @@
-//! Quick settings: what the status island grows into.
+use super::{
+    bar::level_glyph,
+    charge::{level, wireless},
+};
+// Quick settings: what the status island grows into.
 use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
@@ -43,7 +47,7 @@ fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
 fn brightness_never_controls_a_different_screen() {
     let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
     let mut st = State::new(Default::default(), look);
-    let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let ctx = Ctx { flat: false, apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     st.screens.push(smooth_platform::power::Screen { monitor: 2, level: 0.5 });
     assert!(brightness(&st, ctx).is_none());
     st.screens.push(smooth_platform::power::Screen { monitor: 1, level: 0.3 });
@@ -234,12 +238,19 @@ fn main(ui: &mut Ui, mut a: Rect) {
         ui.p.icon(battery_glyph(b), foot.cut_left(24.0), 18.0, c.text);
         foot.cut_left(6.0);
         let left = b.minutes.map(|m| format!(" · {}", smooth_core::i18n::span(m as i64 * 60))).unwrap_or_default();
-        ui.text(&(smooth_core::i18n::percent(b.percent) + &left), foot, 12.5, 400, c.dim);
+        told(ui, &mut foot, &(smooth_core::i18n::percent(b.percent) + &left));
     } else if let Some(m) = st.in_use.microphone.first() {
         ui.p.icon(g::MIC, foot.cut_left(20.0), 14.0, c.warn);
         foot.cut_left(6.0);
-        ui.text(&tr("{} is listening").replace("{}", &st.app_name(m)), foot, 12.5, 400, c.dim);
+        told(ui, &mut foot, &tr("{} is listening").replace("{}", &st.app_name(m)));
     }
+    wireless(ui, foot);
+}
+
+fn told(ui: &mut Ui, foot: &mut Rect, s: &str) {
+    let w = (ui.p.measure(s, 12.5, 400).ceil() + 1.0).min(foot.w);
+    ui.text(s, foot.cut_left(w), 12.5, 400, ui.c.dim);
+    foot.cut_left(super::charge::DEVICE_GAP.min(foot.w));
 }
 
 fn shortcuts(ui: &mut Ui, mut a: Rect) {
@@ -414,7 +425,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let mut r = a.cut_top(48.0).inset(12.0, 2.0);
                 ui.p.icon(g::BLUETOOTH, r.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
                 r.cut_left(12.0);
-                if let Some(b) = d.battery {
+                if let Some(b) = level(st, d) {
                     ui.right(&smooth_core::i18n::percent(b), r.cut_right(44.0), 12.5, 600, c.dim);
                 }
                 ui.text(&d.name, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
@@ -455,17 +466,24 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
         } else {
             ui.picture(&IconRef::App(s.exe.clone()), i);
         }
-        ui.spot(i, &format!("{} {name}", if s.muted { tr("Unmute") } else { tr("Mute") }), 9.0, Act::MuteApp(s.exe.clone(), !s.muted)).role = Role::Toggle(s.muted);
         r.cut_left(12.0);
+        let button = r.cut_right(36.0).center(34.0, 34.0);
+        r.cut_right(12.0);
+        ui.p.fill(button, 17.0, if s.muted { c.bad.alpha(0.2) } else { c.track });
+        ui.p.icon(level_glyph(s.volume, s.muted), button, 15.0, if s.muted { c.bad } else { c.text });
+        let label = format!("{} {name}", if s.muted { tr("Unmute") } else { tr("Mute") });
+        let spot = ui.spot(button, &label, 17.0, Act::MuteApp(s.exe.clone(), !s.muted));
+        (spot.role, spot.tip) = (Role::Toggle(s.muted), Some(label));
         let mut top = r.cut_top(24.0);
         ui.right(&if s.muted { tr("Muted").to_string() } else { percent(s.volume) }, top.cut_right(64.0), 11.5, 400, c.dim);
         ui.text(&name, top, 12.5, 600, c.text);
         let line = r.cut_top(18.0);
-        let v = if s.muted { 0.0 } else { s.volume };
+        let v = s.volume;
+        let ink = if s.muted { c.faint } else { c.accent };
         let b = rect(line.x, line.cy() - 3.0, line.w, 6.0);
         ui.p.fill(b, 3.0, c.track);
-        ui.p.fill(rect(b.x, b.y, (b.w * v).max(6.0), 6.0), 3.0, c.accent);
-        ui.p.circle(b.x + 6.0 + (b.w - 12.0) * v, b.cy(), 7.0, c.accent.mix(c.text, 0.35));
+        ui.p.fill(rect(b.x, b.y, (b.w * v).max(6.0), 6.0), 3.0, ink);
+        ui.p.circle(b.x + 6.0 + (b.w - 12.0) * v, b.cy(), 7.0, ink.mix(c.text, 0.35));
         let s = ui.spot(line, &name, 0.0, Act::Slide(Slide::App(s.exe.clone())));
         s.role = Role::Slider;
         s.glow = None;
@@ -481,7 +499,7 @@ mod tests {
     fn mixer_keeps_volume_and_tray_in_place() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
-        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let ctx = Ctx { flat: false, apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let closed = size(&st, ctx, Quick::Main);
         st.mixer = true;
         assert_eq!(size(&st, ctx, Quick::Main), closed);

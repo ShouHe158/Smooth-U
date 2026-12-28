@@ -55,6 +55,12 @@ impl Spring {
         -eps.ln() / decay
     }
 
+    pub fn kick(&self, height: f32) -> f32 {
+        let z = self.zeta.min(0.999);
+        let w = (1.0 - z * z).sqrt();
+        height * self.omega * (z / w * z.acos()).exp()
+    }
+
     pub fn overshoot(&self) -> f32 {
         if self.zeta >= 1.0 {
             0.0
@@ -77,6 +83,11 @@ pub struct Animated {
 }
 
 impl Animated {
+    pub fn push(&mut self, by: f32) -> f32 {
+        self.velocity += by;
+        self.instant &= by == 0.0;
+        self.velocity
+    }
     pub fn new(value: f32) -> Self {
         Self { spring: Spring::new(15.0, 1.0), from: value, velocity: 0.0, target: value, start: Instant::now(), instant: true }
     }
@@ -173,7 +184,7 @@ impl Motion {
     }
     /// The pill growing into a panel, an island opening.
     pub fn panel(&self) -> Option<Spring> {
-        self.spring(15.0, 0.78)
+        self.spring(15.0, 0.8)
     }
     /// Shrinking back never overshoots: a bounce on the way out reads as a glitch.
     pub fn retreat(&self) -> Option<Spring> {
@@ -182,6 +193,18 @@ impl Motion {
     /// Selection rings, dragged things finding their place, icon magnification.
     pub fn follow(&self) -> Option<Spring> {
         self.spring(22.0, 0.82)
+    }
+    pub fn glide(&self) -> Option<Spring> {
+        self.spring(17.0, 1.0)
+    }
+    pub fn trail(&self, n: usize) -> Option<Spring> {
+        self.spring(18.0 * 0.92f32.powi(n.min(4) as i32), 0.86)
+    }
+    pub fn dismissed(&self) -> Duration {
+        self.time(240.0)
+    }
+    pub fn after(&self, n: usize) -> Duration {
+        self.time((n as f32 * 30.0).min(180.0))
     }
     pub fn content_in(&self) -> Duration {
         self.time(150.0)
@@ -195,7 +218,7 @@ impl Motion {
     /// Coming over the edge of the screen. `near` is 1 at the pointer and falls to 0 far from it:
     /// what is close swings the most, so the bar looks fullest where the pointer is.
     pub fn emerge(&self, near: f32) -> Option<Spring> {
-        self.spring(23.0 + 4.0 * near, 0.78 - 0.24 * near)
+        self.spring(23.0 + 4.0 * near, 0.84 - 0.14 * near)
     }
     /// Going back over it.
     pub fn sink(&self) -> Option<Spring> {
@@ -207,11 +230,17 @@ impl Motion {
     }
     /// Something small that was let go, or has just appeared.
     pub fn bounce(&self) -> Option<Spring> {
-        self.spring(25.0, 0.42)
+        self.spring(25.0, 0.64)
     }
     /// What hangs on the pointer swings back.
     pub fn swing(&self) -> Option<Spring> {
-        self.spring(13.0, 0.5)
+        self.spring(13.0, 0.64)
+    }
+    pub fn slide(&self) -> Option<(Spring, Spring)> {
+        self.spring(24.0, 0.86).zip(self.spring(12.5, 0.8))
+    }
+    pub fn dusk(&self) -> Option<Spring> {
+        self.spring(10.0, 0.66)
     }
     /// One hop of an icon, from the ground to the ground.
     pub fn hop(&self) -> Duration {
@@ -243,6 +272,29 @@ impl Motion {
 mod tests {
     use super::*;
 
+    #[test]
+    fn everything_swings_over_once_and_rests() {
+        let m = Motion::default();
+        let (slide, stretch) = m.slide().unzip();
+        for s in [m.panel(), m.retreat(), m.follow(), m.glide(), m.trail(0), m.emerge(0.0), m.emerge(1.0), m.sink(), m.bounce(), m.swing(), slide, stretch, m.dusk(), m.feedback()] {
+            let over = s.unwrap().overshoot();
+            assert!(over < 0.08 && over * over < 0.01, "{s:?}: {over}");
+        }
+        assert!(m.panel().unwrap().overshoot() < 0.02);
+    }
+    #[test]
+    fn a_kick_reaches_its_height() {
+        for zeta in [0.6, 0.78, 1.0] {
+            let s = Spring::new(9.0, zeta);
+            let mut a = Animated::new(1.0);
+            let now = a.start;
+            a.go(now, 1.0, Some(s));
+            a.push(s.kick(0.8));
+            let peak = (0..1500).map(|ms| a.value(now + Duration::from_millis(ms))).fold(0.0, f32::max);
+            assert!((peak - 1.8).abs() < 0.01, "{zeta}: {peak}");
+            assert!((a.value(now + Duration::from_secs(4)) - 1.0).abs() < 1e-3);
+        }
+    }
     #[test]
     fn arrives_and_overshoots_as_configured() {
         let s = Spring::new(15.0, 0.7);
@@ -294,7 +346,7 @@ mod tests {
     #[test]
     fn reduced_motion_is_instant() {
         let m = Motion { reduced: true, ..Default::default() };
-        assert!(m.panel().is_none() && m.content_in().is_zero());
+        assert!(m.panel().is_none() && m.glide().is_none() && m.content_in().is_zero());
         let mut a = Animated::new(0.0);
         a.go(Instant::now(), 5.0, m.panel());
         assert_eq!(a.value(Instant::now()), 5.0);
@@ -314,5 +366,6 @@ mod tests {
         assert_eq!(m.panel().unwrap().overshoot(), 0.0);
         assert_eq!(m.emerge(1.0).unwrap().overshoot(), 0.0);
         assert!(m.hop().is_zero());
+        assert_eq!(Motion::default().glide().unwrap().overshoot(), 0.0);
     }
 }

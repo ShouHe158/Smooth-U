@@ -1,9 +1,10 @@
 //! A small vocabulary for drawing interface: rounded boxes, text, icons, rings, charts.
 //! All coordinates are device-independent pixels.
 use crate::gfx::Gfx;
+use crate::glass::LIGHT;
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use windows::core::*;
@@ -181,14 +182,39 @@ pub struct Bitmap {
     pub h: u32,
     /// Premultiplied BGRA.
     pub bgra: Vec<u8>,
+    shade: OnceCell<Option<Color>>,
     gpu: RefCell<Option<(u64, ID2D1Bitmap1)>>,
 }
 
 impl Bitmap {
     pub fn new(w: u32, h: u32, bgra: Vec<u8>) -> Rc<Bitmap> {
         assert_eq!(bgra.len(), (w * h * 4) as usize);
-        Rc::new(Bitmap { w, h, bgra, gpu: RefCell::new(None) })
+        Rc::new(Bitmap { w, h, bgra, shade: OnceCell::new(), gpu: RefCell::new(None) })
     }
+    pub fn shade(&self) -> Option<Color> {
+        *self.shade.get_or_init(|| shade(&self.bgra))
+    }
+}
+
+const SEEN: u8 = 128;
+const ALIKE: u8 = 24;
+
+fn shade(bgra: &[u8]) -> Option<Color> {
+    let (mut least, mut most) = (u8::MAX, u8::MIN);
+    for p in bgra.as_chunks::<4>().0.iter().filter(|p| p[3] > SEEN) {
+        for v in &p[..3] {
+            let v = (*v as u32 * 255 / p[3] as u32).min(255) as u8;
+            (least, most) = (least.min(v), most.max(v));
+        }
+    }
+    let v = (least as f32 + most as f32) / 2.0 / 255.0;
+    (least <= most && most - least <= ALIKE).then_some(Color { r: v, g: v, b: v, a: 1.0 })
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Step {
+    Line(f32, f32),
+    Curve((f32, f32), (f32, f32), (f32, f32)),
 }
 
 pub struct Painter<'a> {
@@ -200,6 +226,7 @@ pub struct Painter<'a> {
     /// What can be seen of the area; anything outside is not worth drawing.
     seen: Rect,
     clips: Vec<Rect>,
+    solid: OnceCell<ID2D1SolidColorBrush>,
 }
 
 fn c(v: Color) -> D2D1_COLOR_F {
@@ -218,7 +245,7 @@ impl<'a> Painter<'a> {
             dc.SetTransform(&base);
             dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         }
-        Self { dc, gfx, base, scale, size, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![] }
+        Self { dc, gfx, base, scale, size, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![], solid: OnceCell::new() }
     }
     pub fn shared(&self) -> &'a Shared {
         &self.gfx.shared
@@ -231,7 +258,15 @@ impl<'a> Painter<'a> {
         a.x < self.seen.right() && a.right() > self.seen.x && a.y < self.seen.bottom() && a.bottom() > self.seen.y
     }
     fn brush(&self, col: Color) -> Option<ID2D1SolidColorBrush> {
-        unsafe { self.dc.CreateSolidColorBrush(&c(col), None).ok() }
+        unsafe {
+            if let Some(b) = self.solid.get() {
+                b.SetColor(&c(col));
+                return Some(b.clone());
+            }
+            let brush = self.dc.CreateSolidColorBrush(&c(col), None).ok()?;
+            let _ = self.solid.set(brush.clone());
+            Some(brush)
+        }
     }
     fn gradient(&self, stops: &[(f32, Color)], a: (f32, f32), b: (f32, f32)) -> Option<ID2D1LinearGradientBrush> {
         unsafe {
@@ -261,6 +296,16 @@ impl<'a> Painter<'a> {
         let q = (radius - width / 2.0).max(0.0).min(a.w / 2.0).min(a.h / 2.0);
         if let Some(b) = self.brush(col) {
             unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b, width, None) }
+        }
+    }
+    pub fn shine(&self, a: Rect, radius: f32, width: f32, col: Color) {
+        let (x, y) = (0.5 / a.w.max(1.0), 0.5 / a.h.max(1.0));
+        let long = 1.0 / (x * x + y * y);
+        let stops = LIGHT.map(|(at, l)| (at, col.alpha(col.a * l)));
+        let inset = width / 2.0;
+        let (line, q) = (a.inset(inset, inset), (radius - inset).max(0.0).min(a.h / 2.0 - inset));
+        if let Some(b) = self.gradient(&stops, (a.x, a.y), (a.x + x * long, a.y + y * long)) {
+            unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(line), radiusX: q, radiusY: q }, &b, width, None) }
         }
     }
     pub fn circle(&self, x: f32, y: f32, radius: f32, col: Color) {
@@ -307,6 +352,21 @@ impl<'a> Painter<'a> {
         });
         if let (Some(g), Some(b)) = (g, self.brush(col)) {
             unsafe { self.dc.DrawGeometry(&g, &b, width, &self.gfx.shared.round) }
+        }
+    }
+    pub fn shape(&self, from: (f32, f32), steps: &[Step], col: Color) {
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(v2(from.0, from.1), D2D1_FIGURE_BEGIN_FILLED);
+            for step in steps {
+                match *step {
+                    Step::Line(x, y) => s.AddLine(v2(x, y)),
+                    Step::Curve(a, b, to) => s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v2(a.0, a.1), point2: v2(b.0, b.1), point3: v2(to.0, to.1) }),
+                }
+            }
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
         }
     }
     #[allow(clippy::too_many_arguments)]
@@ -466,7 +526,7 @@ impl<'a> Painter<'a> {
     }
     /// Black pixels of a rounded, blurred box: the shadow texture.
     pub(crate) fn raw(&self, w: u32, h: u32, bgra: &[u8]) {
-        let b = Bitmap { w, h, bgra: bgra.to_vec(), gpu: RefCell::new(None) };
+        let b = Bitmap { w, h, bgra: bgra.to_vec(), shade: OnceCell::new(), gpu: RefCell::new(None) };
         if let Some(img) = self.upload(&b) {
             unsafe { self.dc.DrawBitmap(&img, Some(&r(rect(0.0, 0.0, w as f32 / self.scale, h as f32 / self.scale))), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None) }
         }
@@ -478,5 +538,18 @@ impl Drop for Painter<'_> {
         while !self.clips.is_empty() {
             self.unclip();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_a_picture_of_one_grey_has_a_shade() {
+        let white = [255, 255, 255, 255];
+        assert_eq!(super::shade(&[white, [140, 140, 140, 140], [0; 4]].concat()).map(|c| c.r), Some(1.0));
+        assert_eq!(super::shade(&[[8, 8, 8, 255], [20, 20, 20, 255]].concat()).map(|c| c.r < 0.1), Some(true));
+        assert_eq!(super::shade(&[white, [0, 0, 0, 255]].concat()), None);
+        assert_eq!(super::shade(&[[200, 60, 60, 255]].concat()), None);
+        assert_eq!(super::shade(&[0; 8]), None);
     }
 }

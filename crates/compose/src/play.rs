@@ -35,6 +35,9 @@ impl Carrier {
         glass.rest(&visual.cast()?)?;
         Ok(Carrier { visual, gone: Cell::new(None) })
     }
+    pub fn seen(&self, now: Instant) -> bool {
+        self.gone.get().is_none_or(|t| now < t)
+    }
     /// Out of sight, at once.
     pub fn stow(&self) -> Result<()> {
         self.gone.set(Some(Instant::now()));
