@@ -1129,11 +1129,7 @@ impl App {
                     smooth_platform::taskbar::cover();
                     self.after(Tick::Cover, 160);
                 }
-                if self.shown.panel.is_some() && !self.soft {
-                    self.close(true);
-                } else {
-                    self.open_start_key();
-                }
+                self.start_key();
             }
             Key::Search => toggle(self, What::Start, false),
             Key::Clips => toggle(self, What::Clips, false),

@@ -391,6 +391,11 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                         }
                     }
                     let v = m.step(k.vkCode as u16, down, &on, k.time, injected);
+                    // Mask before waking the UI: switching foreground first
+                    // can leave Explorer processing the same Win release.
+                    if v.mask {
+                        mask_key();
+                    }
                     if v.key == Some(Key::Native(VK_S.0, true)) {
                         SNIP.store(GetTickCount64(), Relaxed);
                     }
@@ -426,9 +431,6 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                             mask_key();
                         }
                     }
-                }
-                if v.mask {
-                    mask_key();
                 }
                 if v.swallow {
                     return LRESULT(1);

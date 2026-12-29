@@ -1,8 +1,10 @@
 # Smooth U Arke
 
-**Windows 11 x64 悬浮任务栏与开始菜单 · 定制版 0.6.12**
+**Windows 11 x64 悬浮任务栏与开始菜单 · 定制版 0.6.13**
 
-本版同步 [Smooth U 0.6.1](CHANGELOG.md)，新增液态玻璃、按应用设置平滑滚动和无线外设电量显示。
+本版同步 [Smooth U 0.6.3](CHANGELOG.md)。点击时钟可打开月历，单击蓝牙设备可连接或断开。点击 QQ 消息提醒时，优先唤起已登录的客户端。新版还加入「灵动」动画，修复了登录后实时背景发黑、唤醒或退出全屏后悬浮栏变窄的问题。
+
+定制版还合入了 [Smooth 官方 0.6.1 分支](https://github.com/fursonek/smooth/tree/release-0.6.1)的修复，改善通知处理和剪贴板隐私保护。
 
 用 Arke 打开文件夹和定位文件，在任务栏上控制网易云音乐。播放时显示歌曲封面，暂停时保留曲目，停止后可以在同一位置预览最近复制的内容。
 
@@ -15,7 +17,8 @@
 | 分支 | 用途 | 主要内容 |
 | --- | --- | --- |
 | [`local/arke`](https://github.com/ShouHe158/Smooth-U/tree/local/arke) | 使用或构建 Arke 定制版 | Arke 集成、独立音乐组件、最近复制预览、Rust 系统工具、试用脚本和安装向导 |
-| `smooth-u`（当前默认分支） | 查阅上游版本或比较改动 | 保留 Smooth U 0.6.1 的程序代码，见[上游中文指南](docs/zh-CN.md)和[更新记录](CHANGELOG.md) |
+| `smooth-u`（当前默认分支） | 查阅上游版本或比较改动 | 保留 Smooth U 0.6.3 的程序代码，见[上游中文指南](docs/zh-CN.md)和[更新记录](CHANGELOG.md) |
+| [`official/main`](https://github.com/ShouHe158/Smooth-U/tree/official/main) | 跟踪官方开发进度 | 镜像 [fursonek/smooth 的主线](https://github.com/fursonek/smooth/tree/main)，包含尚未发布的改动 |
 
 **顶部的源码 ZIP 需要编译后才能运行。** 使用 Git 时，请直接获取定制分支。默认分支的源码和上游发布包都不包含 Arke 适配。
 
@@ -42,6 +45,6 @@ git clone --branch local/arke --single-branch https://github.com/ShouHe158/Smoot
 
 本仓库基于 [Walifun/Smooth-U](https://github.com/Walifun/Smooth-U)，源自 [fursonek/smooth](https://github.com/fursonek/smooth)。感谢原作者与各位贡献者。上图使用定制版内置演示数据。
 
-[上游 README](https://github.com/Walifun/Smooth-U/blob/7dde86e3be61da67ff6dcde29c3cfd51077fd898/README.md) · [English guide](docs/en.md) · [架构设计](docs/DESIGN.md) · [参与开发](CONTRIBUTING.md)
+[上游 README](https://github.com/Walifun/Smooth-U/blob/4a28f4184d6aa42f84690b9d93bf4467a63ebec1/README.md) · [English guide](docs/en.md) · [架构设计](docs/DESIGN.md) · [参与开发](CONTRIBUTING.md)
 
 项目整体采用 [GPL-3.0-only](LICENSE)。`motion`、`shapes`、`compose` 保留 MIT 或 Apache-2.0 双许可。天气数据由 [Open-Meteo](https://open-meteo.com/) 提供，遵循 CC BY 4.0。Windows 是 Microsoft 的商标。
