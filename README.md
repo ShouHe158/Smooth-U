@@ -1,8 +1,8 @@
 # Smooth U Arke
 
-**Windows 11 x64 悬浮任务栏与开始菜单 · 0.6.12**
+**Windows 11 x64 悬浮任务栏与开始菜单 · 0.6.13**
 
-本版同步 [Smooth U 0.6.1](CHANGELOG.md)，新增液态玻璃、按应用设置平滑滚动、无线外设电量和低电量提醒。独立音乐面板与主页共用双排控制，可根据播放器支持情况切换播放模式，取消了进度条。
+本版同步 [Smooth U 0.6.3](CHANGELOG.md)，单击时钟可打开月历，单击蓝牙设备可连接或断开。改进了消息唤起、全屏游戏中的开始菜单和唤醒后的悬浮栏恢复。
 
 本机版本可在「设置 → 快捷键」开启「使用 Rust 系统工具」，将截图、计算器、终端、磁盘、看图、PDF 与窗口平铺接入 Smooth。详见[本机桌面工具](docs/Arke.md#本机桌面工具)。
 
@@ -18,8 +18,8 @@
 
 | 使用方式 | 如何启动 | 启动后的变化 |
 | --- | --- | --- |
-| 便携试用 | 完整解压 `Smooth-U-Arke-0.6.12-Windows-x64.zip`，双击 **先试用.cmd** | 保留 Windows 任务栏、托盘和系统快捷键，不设置开机自启。适合需要保留 Argus 监控条的用户。 |
-| 普通模式 | 运行 `Smooth-U-Arke-0.6.12-Setup-x64.exe` 并选择「安装并启动」，或直接打开便携目录中的 `Smooth U Arke.exe` | 默认隐藏 Windows 任务栏，附着在上面的 Argus 监控条也会隐藏。可在「设置 → 常规」关闭「替换任务栏」。 |
+| 便携试用 | 完整解压 `Smooth-U-Arke-0.6.13-Windows-x64.zip`，双击 **先试用.cmd** | 保留 Windows 任务栏、托盘和系统快捷键，不设置开机自启。适合需要保留 Argus 监控条的用户。 |
+| 普通模式 | 运行 `Smooth-U-Arke-0.6.13-Setup-x64.exe` 并选择「安装并启动」，或直接打开便携目录中的 `Smooth U Arke.exe` | 默认隐藏 Windows 任务栏，附着在上面的 Argus 监控条也会隐藏。可在「设置 → 常规」关闭「替换任务栏」。 |
 
 **切换模式前先在「设置 → 关于」选择「退出」**，否则再次启动只会打开已有实例的设置。如果 Windows 任务栏没有恢复，双击便携包中的 **退出并恢复任务栏.cmd**。安装版用户也可以在程序退出后，从安装目录的 PowerShell 运行 `& '.\Smooth U Arke.exe' --restore`。
 
@@ -78,6 +78,6 @@ cargo build --locked --release -p smooth-shell
 
 试用和普通模式共用 `%LOCALAPPDATA%\Smooth U Arke`，与上游版的数据目录分开。定制版未签名，已关闭上游在线升级。更新时请使用新版定制包或重新构建。
 
-本项目基于 [Walifun/Smooth-U 0.6.1](https://github.com/Walifun/Smooth-U/tree/7dde86e3be61da67ff6dcde29c3cfd51077fd898)，源自 [fursonek/smooth](https://github.com/fursonek/smooth)。感谢原作者和各位贡献者。[上游更新记录](CHANGELOG.md) · [架构设计](docs/DESIGN.md) · [参与开发](CONTRIBUTING.md)
+本项目基于 [Walifun/Smooth-U 0.6.3](https://github.com/Walifun/Smooth-U/tree/4a28f4184d6aa42f84690b9d93bf4467a63ebec1)，源自 [fursonek/smooth](https://github.com/fursonek/smooth)。感谢原作者和各位贡献者。[上游更新记录](CHANGELOG.md) · [架构设计](docs/DESIGN.md) · [参与开发](CONTRIBUTING.md)
 
 项目整体采用 [GPL-3.0-only](LICENSE)。`motion`、`shapes`、`compose` 保留 MIT 或 Apache-2.0 双许可。天气数据由 [Open-Meteo](https://open-meteo.com/) 提供，遵循 CC BY 4.0。Windows 是 Microsoft 的商标。

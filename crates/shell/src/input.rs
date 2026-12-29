@@ -1146,11 +1146,7 @@ impl App {
                     smooth_platform::taskbar::cover();
                     self.after(Tick::Cover, 160);
                 }
-                if self.shown.panel.is_some() && !self.soft {
-                    self.close(true);
-                } else {
-                    self.open_start_key();
-                }
+                self.start_key();
             }
             Key::Rupix => self.act(Act::Url("ms-screenclip:".into()), self.keyboard()),
             Key::RupixFull => {

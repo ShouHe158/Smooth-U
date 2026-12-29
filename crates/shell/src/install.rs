@@ -35,6 +35,7 @@ fn wrong(m: impl std::fmt::Display) -> Error {
 }
 
 mod startup;
+pub(crate) use startup::normal_logon;
 pub use startup::{autostart, set_autostart, Startup};
 
 fn folder(var: &str, rest: &str) -> PathBuf {
