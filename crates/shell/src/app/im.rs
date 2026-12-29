@@ -59,7 +59,7 @@ impl App {
         Some((app, id))
     }
     pub(super) fn flash_message(&mut self, h: isize) {
-        if !self.st.cfg.alerts.in_pill || self.quiet() {
+        if !self.st.cfg.pill_notifications() || self.quiet() {
             return;
         }
         if let Some((app, id)) = self.messenger_id(h) {
@@ -69,7 +69,7 @@ impl App {
     }
     pub(super) fn tray_messages(&mut self, icons: &[tray::Icon]) {
         self.im.last_frame.retain(|&(h, u), _| icons.iter().any(|i| i.hwnd == h && i.uid == u));
-        if !self.st.cfg.alerts.in_pill || self.quiet() {
+        if !self.st.cfg.pill_notifications() || self.quiet() {
             return;
         }
         let now = Instant::now();
@@ -91,7 +91,7 @@ impl App {
     }
     pub(super) fn chat_due(&mut self) {
         let now = Instant::now();
-        if !self.st.cfg.alerts.in_pill || self.quiet() {
+        if !self.st.cfg.pill_notifications() || self.quiet() {
             self.im.pending.clear();
             return;
         }

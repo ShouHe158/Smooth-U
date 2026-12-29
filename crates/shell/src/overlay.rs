@@ -662,6 +662,12 @@ impl Overlay {
             self.mask(st);
         }
     }
+    /// After the screen was off: nothing may be left halfway.
+    pub fn settle(&self) {
+        for s in self.bar.iter().map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten()) {
+            let _ = s.glass.settle();
+        }
+    }
 
     fn mask(&mut self, st: &State) {
         if self.dismiss_outside {

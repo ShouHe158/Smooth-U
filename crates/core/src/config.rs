@@ -642,9 +642,13 @@ impl Config {
     pub fn copy_preview_enabled(&self) -> bool {
         self.bar.show_recent_copy && self.feeds.clipboard
     }
+    /// Arke permits hiding the pill while retaining the user's notification preference.
+    pub fn pill_notifications(&self) -> bool {
+        self.bar.show_pill && self.alerts.in_pill
+    }
     /// Does anything need the notifications of other programs? If not, nobody reads them.
     pub fn reads_notifications(&self) -> bool {
-        self.home.notifications || self.alerts.in_pill || self.alerts.codes
+        self.home.notifications || self.pill_notifications() || self.alerts.codes
     }
     pub fn repair(&mut self) {
         // A language this version does not have, from a newer one or a typo, follows the system.
@@ -828,7 +832,10 @@ mod tests {
         assert!(c.bar.order.contains(&Island::Music));
         assert!(!(c.reads_notifications() || c.alerts.shots || c.alerts.low_charge || c.scroll.on || c.general.updates));
         assert_eq!(c.look.tint, 0.45);
-        assert_eq!(c.look.glass_resolution, GlassResolution::Balanced);
+        assert_eq!(c.look.glass_resolution, GlassResolution::Auto);
+        let manual = Config::parse("[look]\nglass_resolution = 'balanced'\nflex = 1.0");
+        assert_eq!(manual.look.glass_resolution, GlassResolution::Balanced);
+        assert_eq!(Config::parse(&toml::to_string(&manual).unwrap()), manual);
         c.alerts.low_charge = true;
         c.bar.order.push(Island::Charge);
         c.scroll.on = true;
