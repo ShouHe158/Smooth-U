@@ -401,6 +401,7 @@ fn interaction_regression() -> Result<()> {
         slot,
         place: spots[0].0,
         label: String::new(),
+        media: None,
         window: None,
         shift: false,
         pin: None,

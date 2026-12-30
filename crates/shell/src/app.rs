@@ -1231,7 +1231,7 @@ impl App {
                 }
             }
             Tick::Update => {
-                if self.st.cfg.general.updates {
+                if crate::update::ENABLED && self.st.cfg.general.updates {
                     if !self.st.update.busy() {
                         crate::update::look(&self.link);
                     }
@@ -3842,6 +3842,10 @@ impl App {
             crate::install::refresh();
             let _ = store::save(&crate::update::memory_file(), &self.memory);
         }
+        // A locally installed Arke build has no matching release on the upstream channel.
+        if !crate::update::ENABLED {
+            return;
+        }
         // Whoever has just updated may ask at once what is new. Otherwise there is no hurry, and maybe no network yet.
         self.after(Tick::Update, if news == Some(News::Updated) { 1000 } else { 40_000 });
         // By then the old copy has seen that this one is well.
@@ -3862,6 +3866,9 @@ impl App {
         }
     }
     pub fn look_for_update(&mut self) {
+        if !crate::update::ENABLED {
+            return;
+        }
         if !self.run.trial && !self.st.update.busy() {
             self.st.update.stage = Stage::Looking;
             self.dirty |= topic::UPDATE;

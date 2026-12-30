@@ -146,7 +146,7 @@ fn latest(mut get: impl FnMut(&str) -> Option<String>) -> Option<Release> {
 }
 pub fn look(link: &Link) {
     if !ENABLED {
-        link.send(Msg::Release(Answer::Nothing));
+        link.send(Msg::Release(Answer::Silence));
         return;
     }
     let link = link.clone();
@@ -336,7 +336,7 @@ mod tests {
         const _: () = assert!(!ENABLED);
         let (link, messages) = Link::new(0);
         look(&link);
-        assert!(matches!(messages.try_recv(), Ok(Msg::Release(Answer::Nothing))));
+        assert!(matches!(messages.try_recv(), Ok(Msg::Release(Answer::Silence))));
         let release = Release { mirrored: false, version: release::Version(9, 9, 9), notes: vec![], url: String::new(), api: String::new(), size: 0, sum: String::new(), page: String::new() };
         fetch(&link, release);
         assert!(matches!(messages.try_recv(), Ok(Msg::Updated(Err(why))) if why == disabled_text()));

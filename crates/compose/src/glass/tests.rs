@@ -141,6 +141,9 @@ fn every_kind_of_glass_can_be_made() {
             assert_eq!(glass.unit.get(), 0.);
         }
     }
+    // Liquid glass caches a D3D device on this thread. Release it while the
+    // dispatcher is still alive, before Windows starts tearing down the thread.
+    LiquidGpu::close();
 }
 
 #[test]

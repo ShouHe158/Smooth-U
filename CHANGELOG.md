@@ -1,5 +1,19 @@
 # Smooth U 更新日志
 
+## 0.7.1
+
+### Smooth U Arke
+
+- 同步 Smooth U 0.7.0 和后续托盘悬停预览，加入竖向任务栏、组件分区、虚拟桌面、歌词和设置搜索。保留 Arke、Rust 工具、试用模式、音乐和最近复制的独立开关。
+- 合入 Smooth 0.7.1，修复胶囊通知延迟，支持将通知点击交给对应的 Electron 会话。国内聊天应用仍优先复用原来的客户端窗口或托盘。
+- 沿用定制版的独立配置目录，关闭上游在线升级。旧布局和组件开关自动迁移，剪贴板预览仍需开启剪贴板记录。
+
+### Fixed
+
+- Notifications show in the pill at once again. In 0.7.0 they could come many seconds late, or only with the next one.
+- A click on a notification of Discord, and of many other programs made with Electron, leads to the chat it is about. Until
+  now it only brought their window to the front.
+
 ## 0.7.0
 
 合并 [Smooth v0.7.0](https://github.com/fursonek/smooth/releases/tag/v0.7.0)，保留 Smooth U 的设置、数据目录和更新渠道。
