@@ -30,7 +30,7 @@ git clone --branch local/arke --single-branch https://github.com/ShouHe158/Smoot
 
 1. **先试用**。按[构建说明](https://github.com/ShouHe158/Smooth-U/blob/local/arke/README.md#从源码构建)生成便携包，解压后双击 `先试用.cmd`。试用模式保留 Windows 任务栏、托盘和 Argus 监控条。直接启动 `Smooth U Arke.exe` 会按默认设置隐藏系统任务栏。
 2. **检查 Arke**。单独安装 [Arke](https://github.com/Koimsurai/Arke) 后，在「设置 → 常规」检查「用 Arke 打开文件夹和定位文件」。直接打开文档时仍沿用系统文件关联。
-3. **查看后台程序**。普通模式下，点击网络、音量或电池图标，在「快捷设置 → 后台运行」查看托盘图标。要退出并恢复原生任务栏，可双击便携包内的 `退出并恢复任务栏.cmd`。
+3. **查看后台程序**。普通模式下，点击网络、音量或电池图标，在「快速设置 → 后台运行」查看托盘图标。要退出并恢复原生任务栏，可双击便携包内的 `退出并恢复任务栏.cmd`。
 
 ## 音乐与最近复制
 
