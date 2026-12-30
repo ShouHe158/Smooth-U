@@ -24,10 +24,10 @@ fn music_and_recent_copy_have_independent_bar_switches() -> windows::core::Resul
     let scale = 1.5;
     let gfx = Gfx::new()?;
     let lens = Lens::new(&gfx)?;
-    let style = GlassStyle::new(&gfx, Backdrop::Solid, scale, 0.0)?;
+    let style = GlassStyle::new(&gfx, Backdrop::Solid, scale, (0.0, 0.0), (0.0, 1.0))?;
     let what = What::Settings(Page::Bar);
     for (history, h) in [(false, 614.4), (true, 720.0)] {
-        let ctx = Ctx { flat: false, apps: 0, monitor: 1, w: 1280.0, h };
+        let ctx = Ctx { apps: 0, monitor: 1, w: 1280.0, h };
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: false, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
         st.cfg.feeds.clipboard = history;
@@ -36,7 +36,7 @@ fn music_and_recent_copy_have_independent_bar_switches() -> windows::core::Resul
         st.cfg.repair();
         let (w, h) = crate::views::size(&st, &gfx.shared, ctx, &what);
         let panel = rect(200.0, 50.0, w, h);
-        let cx = Cx { gfx: &gfx, st: &st, pal: &st.pal, win: 0, motion: Default::default(), ctx, scale, lens: &lens };
+        let cx = Cx { gfx: &gfx, st: &st, motion: Default::default(), ctx, scale, lens: &lens };
         let mut surface = Surface::new(&cx, &style, (ctx.w * scale, ctx.h * scale), &what, panel, (0.5, 0.5))?;
         // Adding Scrolling must leave About and its Quit action reachable on short screens.
         let page = &surface.page;
@@ -57,7 +57,7 @@ fn music_and_recent_copy_have_independent_bar_switches() -> windows::core::Resul
             change(&mut st.cfg);
             st.cfg.repair();
             assert_eq!((st.cfg.bar.show_music, st.cfg.bar.show_recent_copy, st.cfg.feeds.clipboard), (music, copy, history));
-            let cx = Cx { gfx: &gfx, st: &st, pal: &st.pal, win: 0, motion: Default::default(), ctx, scale, lens: &lens };
+            let cx = Cx { gfx: &gfx, st: &st, motion: Default::default(), ctx, scale, lens: &lens };
             surface.update(&cx, &what, panel, crate::views::topic::ALL, None)?;
             switches = component_switches(&surface.page, &st.cfg);
         }

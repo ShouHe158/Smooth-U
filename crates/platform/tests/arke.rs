@@ -15,14 +15,15 @@ fn running_arke_groups_with_inherited_pin() {
     let arke = Arke::detect().expect("Arke installation");
     let shortcuts = apps::taskbar_pins();
     let installed = apps::installed();
-    let windows = wins::Lister::default().list();
+    let windows = wins::Lister::default().list(false);
     unsafe { CoUninitialize() };
     let apps: Vec<_> = installed.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
+    let shared: Vec<_> = installed.iter().map(|a| if a.shared { a.name.as_str() } else { "" }).collect();
     let inherited: Vec<_> = shortcuts.iter().map(|s| s.id.clone()).collect();
-    let live: Vec<_> = windows.iter().filter(|w| arke.path().as_os_str().eq_ignore_ascii_case(&w.exe)).collect();
+    let live: Vec<_> = windows.iter().filter(|(_, aside)| aside.is_none()).map(|(w, _)| w).filter(|w| arke.path().as_os_str().eq_ignore_ascii_case(&w.exe)).collect();
     assert!(!live.is_empty(), "open a normal Arke window first");
     for phase in [&[][..], apps.as_slice()] {
-        let mut pins = tasks::mend(&inherited, &shortcuts, phase);
+        let mut pins = tasks::mend(&inherited, &shortcuts, phase, &shared[..phase.len()]);
         arke.inherited_pins(&mut pins, phase);
         let pairs: Vec<_> = live.iter().map(|w| (w.hwnd, arke.window_id(&w.aumid, &w.exe, phase).unwrap().to_owned())).collect();
         let tasks = tasks::arrange(&mut vec![], &pins, &pairs, &[]);
