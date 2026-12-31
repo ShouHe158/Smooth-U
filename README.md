@@ -1,8 +1,8 @@
 # Smooth U Arke
 
-**Windows 11 x64 悬浮任务栏与开始菜单 · 0.7.1**
+**Windows 11 x64 悬浮任务栏与开始菜单 · 0.7.2**
 
-[Smooth U 0.7.0](CHANGELOG.md) 支持竖向悬浮栏、虚拟桌面、显卡监控、歌词和设置搜索。托盘图标可以拖动排序，也可以开启悬停预览。
+[Smooth U 0.7.1](CHANGELOG.md) 增加通知操作和文字回复，修复托盘图标固定、精简时钟秒数刷新和显示桌面时的窗口闪烁问题。通知列表默认关闭，开启后可在主面板回复支持的消息。
 
 Arke 定制版同时合入 [Smooth 官方 0.7.1](https://github.com/fursonek/smooth/releases/tag/v0.7.1)，修复胶囊通知延迟，点击支持的 Electron 应用通知可直接进入对应会话。试用模式保留 Windows 通知横幅。选择胶囊通知后，隐藏胶囊也会恢复系统横幅。
 
@@ -20,8 +20,8 @@ Arke 定制版同时合入 [Smooth 官方 0.7.1](https://github.com/fursonek/smo
 
 | 使用方式 | 如何启动 | 启动后的变化 |
 | --- | --- | --- |
-| 便携试用 | 完整解压 `Smooth-U-Arke-0.7.1-Windows-x64.zip`，双击 **先试用.cmd** | 保留 Windows 任务栏、托盘和系统快捷键，不设置开机自启。适合需要保留 Argus 监控条的用户。 |
-| 普通模式 | 运行 `Smooth-U-Arke-0.7.1-Setup-x64.exe` 并选择「安装并启动」，或直接打开便携目录中的 `Smooth U Arke.exe` | 默认隐藏 Windows 任务栏，附着在上面的 Argus 监控条也会隐藏。可在「设置 → 常规」关闭「替换任务栏」。 |
+| 便携试用 | 完整解压 `Smooth-U-Arke-0.7.2-Windows-x64.zip`，双击 **先试用.cmd** | 保留 Windows 任务栏、托盘和系统快捷键，不设置开机自启。适合需要保留 Argus 监控条的用户。 |
+| 普通模式 | 运行 `Smooth-U-Arke-0.7.2-Setup-x64.exe` 并选择「安装并启动」，或直接打开便携目录中的 `Smooth U Arke.exe` | 默认隐藏 Windows 任务栏，附着在上面的 Argus 监控条也会隐藏。可在「设置 → 常规」关闭「替换任务栏」。 |
 
 **切换模式前先在「设置 → 关于」选择「退出」**，否则再次启动只会打开已有实例的设置。如果 Windows 任务栏没有恢复，双击便携包中的 **退出并恢复任务栏.cmd**。安装版用户也可以在程序退出后，从安装目录的 PowerShell 运行 `& '.\Smooth U Arke.exe' --restore`。
 
@@ -80,6 +80,6 @@ cargo build --locked --release -p smooth-shell
 
 试用和普通模式共用 `%LOCALAPPDATA%\Smooth U Arke`，与上游版的数据目录分开。定制版未签名，已关闭上游在线升级。更新时请使用新版定制包或重新构建。
 
-本项目基于 [Walifun/Smooth-U 0.7.0](https://github.com/Walifun/Smooth-U/tree/86b948d1c78d2a819c65f101c4fe61274ef0d634)，源自 [fursonek/smooth](https://github.com/fursonek/smooth)。感谢原作者和各位贡献者。[上游更新记录](CHANGELOG.md) · [架构设计](docs/DESIGN.md) · [参与开发](CONTRIBUTING.md)
+本项目基于 [Walifun/Smooth-U 0.7.1](https://github.com/Walifun/Smooth-U/tree/c6dcacf652a4976c4677b2744e7e75580d5e7331)，源自 [fursonek/smooth](https://github.com/fursonek/smooth)。感谢原作者和各位贡献者。[上游更新记录](CHANGELOG.md) · [架构设计](docs/DESIGN.md) · [参与开发](CONTRIBUTING.md)
 
 项目整体采用 [GPL-3.0-only](LICENSE)。`motion`、`shapes`、`compose` 保留 MIT 或 Apache-2.0 双许可。天气数据由 [Open-Meteo](https://open-meteo.com/) 提供，遵循 CC BY 4.0。Windows 是 Microsoft 的商标。

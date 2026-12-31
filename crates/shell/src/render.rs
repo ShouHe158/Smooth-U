@@ -282,7 +282,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.tab = Tab::Todo;
             What::Home
         }
+        "notes-actions" => {
+            st.cfg.home.notifications = true;
+            st.tab = Tab::Notes;
+            st.notes[0].actions = smooth_core::toast::actions(
+                r#"<toast><visual></visual><actions><input type="text" id="reply" placeHolderContent="输入回复"/><action content="发送" arguments="reply" hint-inputId="reply"/><action content="关闭" activationType="system" arguments="dismiss"/></actions></toast>"#,
+            );
+            What::Home
+        }
         "notes" | "notes-many" | "notes-open" => {
+            st.cfg.home.notifications = true;
             st.tab = Tab::Notes;
             if name != "notes" {
                 let first = st.notes[0].clone();
@@ -1277,6 +1286,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         face: None,
         click: None,
         source: None,
+        actions: vec![],
         asks: false,
         tray: None,
     };

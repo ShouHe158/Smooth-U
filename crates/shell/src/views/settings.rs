@@ -1057,7 +1057,11 @@ fn islands(l: &mut List) {
         false => [tr("Left"), tr("Right")],
     };
     for i in Island::ALL.iter().copied() {
-        let now = cfg.bar.zone(i);
+        let now = if i == Island::ShowDesktop && cfg.bar.left.is_empty() && cfg.bar.right.is_empty() && cfg.bar.positions.is_empty() && cfg.bar.order.last() == Some(&i) && !cfg.bar.edge.upright() {
+            Some(Zone::Right)
+        } else {
+            cfg.bar.zone(i)
+        };
         // The two bar switches own the shared slot. This row only chooses its zone.
         if matches!(i, Island::Music | Island::Pill) && now.is_none() {
             continue;

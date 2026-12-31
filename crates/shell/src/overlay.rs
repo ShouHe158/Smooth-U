@@ -354,7 +354,7 @@ impl Overlay {
             thumbs: Thumbs::new(show),
             thumbs_at: None,
             thumbs_for: vec![],
-            suspended: false,
+            suspended: game,
             lens: Lens::new(gfx)?,
             strip: None,
             strip_tries: 0,
@@ -386,7 +386,7 @@ impl Overlay {
             hide_at: None,
             out: false,
         };
-        if !covered {
+        if !covered && !game {
             win::visible(show, true);
         }
         if !game {
@@ -1395,7 +1395,7 @@ impl Overlay {
         self.hide_at = None;
         crate::jobs::glass_stir();
         self.out = false;
-        win::visible(self.show, true);
+        win::visible(self.show, !self.suspended);
         self.lift_up(self.show);
         self.lift_up(self.input);
     }
@@ -1537,8 +1537,12 @@ impl Overlay {
     }
     /// For games: not even the thread at the edge stays.
     pub fn vanish(&mut self, gone: bool) {
+        if self.suspended == gone {
+            return;
+        }
         self.suspended = gone;
         win::visible(self.input, !gone);
+        win::visible(self.show, !gone && !self.out);
     }
 
     fn span(&mut self, deep: i32) {
@@ -1636,6 +1640,9 @@ impl Overlay {
         next
     }
     pub fn raise(&self) {
+        if self.suspended {
+            return;
+        }
         if !self.out {
             self.lift_up(self.show);
         }

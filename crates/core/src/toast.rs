@@ -206,6 +206,86 @@ fn is_link(s: &str) -> bool {
     named && !["file", "shell", "search", "search-ms", "ms-msdt"].iter().any(|n| scheme.eq_ignore_ascii_case(n))
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Action {
+    pub label: String,
+    pub target: Option<Click>,
+    pub input: Option<(String, String)>,
+}
+impl Action {
+    pub fn address(&self, text: &str) -> Option<String> {
+        let Some(Click::Open(uri)) = &self.target else { return None };
+        if !is_link(uri) || uri.contains(char::is_control) {
+            return None;
+        }
+        let Some((id, _)) = &self.input else { return Some(uri.clone()) };
+        let (base, fragment) = uri.split_at(uri.find('#').unwrap_or(uri.len()));
+        let sep = if base.contains('?') { '&' } else { '?' };
+        Some(format!("{base}{sep}{}={}{fragment}", crate::search::encode(id), crate::search::encode(text)))
+    }
+}
+/// Only direct action elements after the visual. Leave unfamiliar layouts to Windows.
+pub fn actions(xml: &str) -> Vec<Action> {
+    if asks(xml) {
+        return vec![];
+    }
+    let Some((_, tail)) = xml.split_once("</visual>") else { return vec![] };
+    let Some(mut rest) = tail
+        .trim_start()
+        .strip_prefix("<actions")
+        .filter(|s| s.starts_with('>') || s.starts_with(char::is_whitespace))
+        .and_then(|s| s.get(end_of_tag(s)? + 1..)?.split_once("</actions>").map(|p| p.0))
+    else {
+        return vec![];
+    };
+    let mut inputs = vec![];
+    let mut buttons = vec![];
+    while !rest.trim().is_empty() {
+        rest = rest.trim_start();
+        let Some(end) = end_of_tag(rest) else { return vec![] };
+        let tag = &rest[..end];
+        rest = &rest[end + 1..];
+        if tag.strip_prefix("<input").is_some_and(|s| s.starts_with(char::is_whitespace)) {
+            if attr(tag, "type").as_deref() != Some("text") {
+                return vec![];
+            }
+            if let Some(id) = attr(tag, "id").filter(|v| !v.is_empty() && v.len() <= 128) {
+                inputs.push((id, attr(tag, "placeHolderContent").unwrap_or_default()));
+            }
+        } else if tag.strip_prefix("<action").is_some_and(|s| s.starts_with(char::is_whitespace)) && buttons.len() < 5 {
+            buttons.push(tag);
+        } else if !matches!(tag, "</action" | "</input") {
+            return vec![];
+        }
+    }
+    buttons
+        .into_iter()
+        .filter_map(|tag| {
+            let args = attr(tag, "arguments")?;
+            let target = match attr(tag, "activationType").unwrap_or_default().to_ascii_lowercase().as_str() {
+                "protocol" if is_link(&args) && !args.contains(char::is_control) => Some(Click::Open(args)),
+                "system" if args.eq_ignore_ascii_case("dismiss") => None,
+                "" | "foreground" | "background" if !args.is_empty() => Some(Click::Tell(args)),
+                _ => return None,
+            };
+            let label = attr(tag, "content").filter(|v| !v.trim().is_empty()).or_else(|| target.is_none().then(|| crate::i18n::tr("Dismiss").to_owned()))?;
+            let input = if let Some(id) = attr(tag, "hint-inputId") { Some(inputs.iter().find(|(k, _)| *k == id)?.clone()) } else { None };
+            Some(Action { label, target, input })
+        })
+        .collect()
+}
+
+#[test]
+fn toast_actions_only_send_explicit_replies() {
+    let xml = r#"<toast><visual></visual><actions><input type="text" id="reply"/><action content="发送" arguments="dsh-notify://answer?x=1&amp;y=2#q" activationType="protocol" hint-inputId="reply"/><action content="no" arguments="file:///bad" activationType="protocol"/><action content="dismiss" activationType="system" arguments="dismiss"/></actions></toast>"#;
+    let a = actions(xml);
+    assert_eq!(a.len(), 2);
+    assert_eq!(a[0].address("a&中").unwrap(), "dsh-notify://answer?x=1&y=2&reply=a%26%E4%B8%AD#q");
+    assert!(a[1].target.is_none());
+    assert!(actions(&xml.replace("<toast>", r#"<toast scenario="alarm">"#)).is_empty());
+    assert!(actions(&xml.replace("</actions>", "")).is_empty());
+}
+
 /// Those of one sender together, as places in the list, which has the newest first. Whoever sent something last comes first.
 pub fn groups<K: PartialEq>(from: &[K]) -> Vec<Vec<usize>> {
     let mut out: Vec<Vec<usize>> = vec![];

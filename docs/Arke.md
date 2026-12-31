@@ -1,6 +1,12 @@
-# Smooth U Arke 0.7.1
+# Smooth U Arke 0.7.2
 
-这是基于 [Walifun/Smooth-U](https://github.com/Walifun/Smooth-U/tree/86b948d1c78d2a819c65f101c4fe61274ef0d634) 的 Windows 11 x64 定制版。程序未签名，保留上游 GPL-3.0-only 许可。Arke 需要单独安装。
+这是基于 [Walifun/Smooth-U](https://github.com/Walifun/Smooth-U/tree/c6dcacf652a4976c4677b2744e7e75580d5e7331) 的 Windows 11 x64 定制版。程序未签名，保留上游 GPL-3.0-only 许可。Arke 需要单独安装。
+
+## 0.7.2 更新
+
+- 同步 Smooth U 0.7.1，可直接点击胶囊上的简短通知操作。需要回复文字时，请先在设置中开启主面板的通知列表。关闭列表时，带操作的通知仍会保留 Windows 横幅。
+- 修复部分托盘图标无法固定、精简时钟秒数停滞和还原桌面时误报闪烁的问题。固定的微信优先打开已有窗口或托盘实例。
+- 调整双行音乐文字的位置，改进 SPlayer Next 音频匹配、全屏识别和多屏游戏模式。
 
 ## 0.7.1 更新
 
@@ -70,13 +76,13 @@
 
 ## 使用单文件安装包
 
-双击 `Smooth-U-Arke-0.7.1-Setup-x64.exe`，确认安装位置后点「安装并启动」。向导会退出正在运行的同名便携版，将程序安装到当前用户的 `%LOCALAPPDATA%\Programs\Smooth U Arke`，创建开始菜单快捷方式并进入普通模式。沿用便携版设置，首次安装默认不开机自启。需要卸载时，在 Windows「设置 → 应用 → 已安装的应用」里找到 Smooth U Arke。
+双击 `Smooth-U-Arke-0.7.2-Setup-x64.exe`，确认安装位置后点「安装并启动」。向导会退出正在运行的同名便携版，将程序安装到当前用户的 `%LOCALAPPDATA%\Programs\Smooth U Arke`，创建开始菜单快捷方式并进入普通模式。沿用便携版设置，首次安装默认不开机自启。需要卸载时，在 Windows「设置 → 应用 → 已安装的应用」里找到 Smooth U Arke。
 
 普通模式下，点击悬浮栏上的网络、音量或电池图标，从「快速设置 → 后台运行」查看托盘程序。右键图标可打开对应菜单，点「固定图标」可选择常驻悬浮栏的程序。也可在「设置 → 任务栏 → 任务栏组件 → 托盘图标 → 选择」中调整。试用模式不接管 Windows 托盘。
 
 ## 使用便携包试用
 
-1. 完整解压 `Smooth-U-Arke-0.7.1-Windows-x64.zip`，双击 **先试用.cmd**。悬浮栏会出现在系统任务栏上方。这个模式保留 Windows 的任务栏、托盘、全局快捷键和桌面工作区，不会设置开机自启。
+1. 完整解压 `Smooth-U-Arke-0.7.2-Windows-x64.zip`，双击 **先试用.cmd**。悬浮栏会出现在系统任务栏上方。这个模式保留 Windows 的任务栏、托盘、全局快捷键和桌面工作区，不会设置开机自启。
 2. 在「设置 → 常规」检查「用 Arke 打开文件夹和定位文件」。开启时显示自动检测的安装路径。检测依据是 Arke 安装程序的卸载记录。
 3. 用鼠标打开 Smooth U 的开始菜单，粘贴一个现有目录的完整路径并确认，Arke 应打开新标签页。粘贴文件的完整路径时，Arke 应打开父目录并选中该文件。可以试试带空格和中文的文件名。
 4. 在「设置 → 关于」点「退出」，或双击 **退出并恢复任务栏.cmd**。切换模式前先退出已运行的实例，否则只会打开现有实例的设置。
@@ -112,7 +118,7 @@ cargo build --locked --release -p smooth-shell
 
 两个脚本都使用刚编译的 `target\release\smooth.exe`，默认输出到 `out`，并打印 SHA-256 校验值。
 
-- `package-arke.ps1` 生成 `Smooth-U-Arke-0.7.1-Windows-x64.zip`，内含程序、许可文件、试用和退出脚本，以及由本文档复制的 `使用说明.md`。
-- `build-setup-arke.ps1` 生成 `Smooth-U-Arke-0.7.1-Setup-x64.exe`。运行安装程序无需另行下载便携包。
+- `package-arke.ps1` 生成 `Smooth-U-Arke-0.7.2-Windows-x64.zip`，内含程序、许可文件、试用和退出脚本，以及由本文档复制的 `使用说明.md`。
+- `build-setup-arke.ps1` 生成 `Smooth-U-Arke-0.7.2-Setup-x64.exe`。运行安装程序无需另行下载便携包。
 
 遇到同名包或同名便携版文件夹时，脚本会停止以保留现有文件。可为两个脚本分别指定 `-Destination` 选择新的输出位置。上游的 `scripts/package.ps1` 仍使用原版文件名。
