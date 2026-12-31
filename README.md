@@ -1,10 +1,10 @@
 # Smooth U Arke
 
-**Windows 11 x64 悬浮任务栏与开始菜单 · 定制版 0.7.1**
+**Windows 11 x64 悬浮任务栏与开始菜单 · 定制版 0.7.2**
 
-[Smooth U 0.7.0](CHANGELOG.md) 支持竖向悬浮栏、虚拟桌面、显卡监控、歌词和设置搜索。托盘图标可以拖动排序，也可以开启悬停预览。
+[Smooth U 0.7.1](CHANGELOG.md#071) 支持在胶囊上直接操作通知，在通知面板中回复文字。这个版本还修复了精简状态栏秒钟停走、部分托盘图标无法固定和还原桌面时窗口误闪烁的问题，改进了微信唤起、SPlayer Next 音量控制和全屏游戏兼容性。
 
-Arke 定制版同时合入 [Smooth 官方 0.7.1](https://github.com/fursonek/smooth/releases/tag/v0.7.1)，修复胶囊通知延迟，点击支持的 Electron 应用通知可直接进入对应会话。试用模式保留 Windows 通知横幅。选择胶囊通知后，隐藏胶囊也会恢复系统横幅。
+Arke 定制版保留了 [Smooth 官方 0.7.1](https://github.com/fursonek/smooth/releases/tag/v0.7.1) 的通知修复。胶囊通知能及时刷新，点击支持的 Electron 应用通知可直接进入对应会话。试用模式保留 Windows 通知横幅。选择胶囊通知后，隐藏胶囊也会恢复系统横幅。
 
 用 Arke 打开文件夹和定位文件，在任务栏上控制网易云音乐。播放时显示歌曲封面，暂停时保留曲目，停止后可以在同一位置预览最近复制的内容。
 
@@ -17,7 +17,7 @@ Arke 定制版同时合入 [Smooth 官方 0.7.1](https://github.com/fursonek/smo
 | 分支 | 用途 | 主要内容 |
 | --- | --- | --- |
 | [`local/arke`](https://github.com/ShouHe158/Smooth-U/tree/local/arke) | 使用或构建 Arke 定制版 | Arke 集成、独立音乐组件、最近复制预览、Rust 系统工具、试用脚本和安装向导 |
-| `smooth-u`（当前默认分支） | 查阅上游版本或比较改动 | 保留 Smooth U 0.7.0 的程序代码，见[上游中文指南](docs/zh-CN.md)和[更新记录](CHANGELOG.md) |
+| `smooth-u`（当前默认分支） | 查阅上游版本或比较改动 | 保留 Smooth U 0.7.1 的程序代码，见[上游中文指南](docs/zh-CN.md)和[更新记录](CHANGELOG.md) |
 | [`official/main`](https://github.com/ShouHe158/Smooth-U/tree/official/main) | 跟踪官方开发进度 | 镜像 [fursonek/smooth 的主线](https://github.com/fursonek/smooth/tree/main)，当前同步至 0.7.1 |
 
 **顶部的源码 ZIP 需要编译后才能运行。** 使用 Git 时，请直接获取定制分支。默认分支的源码和上游发布包都不包含 Arke 适配。
@@ -45,6 +45,6 @@ git clone --branch local/arke --single-branch https://github.com/ShouHe158/Smoot
 
 本仓库基于 [Walifun/Smooth-U](https://github.com/Walifun/Smooth-U)，源自 [fursonek/smooth](https://github.com/fursonek/smooth)。感谢原作者与各位贡献者。上图使用定制版内置演示数据。
 
-[上游 README](https://github.com/Walifun/Smooth-U/blob/86b948d1c78d2a819c65f101c4fe61274ef0d634/README.md) · [English guide](docs/en.md) · [架构设计](docs/DESIGN.md) · [参与开发](CONTRIBUTING.md)
+[上游 README](https://github.com/Walifun/Smooth-U/blob/c6dcacf652a4976c4677b2744e7e75580d5e7331/README.md) · [English guide](docs/en.md) · [架构设计](docs/DESIGN.md) · [参与开发](CONTRIBUTING.md)
 
 项目整体采用 [GPL-3.0-only](LICENSE)。`motion`、`shapes`、`compose` 保留 MIT 或 Apache-2.0 双许可。天气数据由 [Open-Meteo](https://open-meteo.com/) 提供，遵循 CC BY 4.0。Windows 是 Microsoft 的商标。
