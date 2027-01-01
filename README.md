@@ -1,8 +1,8 @@
 # Smooth U Arke
 
-**Windows 11 x64 悬浮任务栏与开始菜单 · 0.7.2**
+**Windows 11 x64 悬浮任务栏与开始菜单 · 0.7.3**
 
-[Smooth U 0.7.1](CHANGELOG.md) 增加通知操作和文字回复，修复托盘图标固定、精简时钟秒数刷新和显示桌面时的窗口闪烁问题。通知列表默认关闭，开启后可在主面板回复支持的消息。
+[Smooth U 0.7.2](CHANGELOG.md) 支持在胶囊里展开单条通知并回复，无需开启主面板的通知列表。此版还修复了显示桌面时的误提醒、便携应用启动和 Google Play 游戏窗口还原问题。
 
 Arke 定制版同时合入 [Smooth 官方 0.7.1](https://github.com/fursonek/smooth/releases/tag/v0.7.1)，修复胶囊通知延迟，点击支持的 Electron 应用通知可直接进入对应会话。试用模式保留 Windows 通知横幅。选择胶囊通知后，隐藏胶囊也会恢复系统横幅。
 
@@ -20,8 +20,8 @@ Arke 定制版同时合入 [Smooth 官方 0.7.1](https://github.com/fursonek/smo
 
 | 使用方式 | 如何启动 | 启动后的变化 |
 | --- | --- | --- |
-| 便携试用 | 完整解压 `Smooth-U-Arke-0.7.2-Windows-x64.zip`，双击 **先试用.cmd** | 保留 Windows 任务栏、托盘和系统快捷键，不设置开机自启。适合需要保留 Argus 监控条的用户。 |
-| 普通模式 | 运行 `Smooth-U-Arke-0.7.2-Setup-x64.exe` 并选择「安装并启动」，或直接打开便携目录中的 `Smooth U Arke.exe` | 默认隐藏 Windows 任务栏，附着在上面的 Argus 监控条也会隐藏。可在「设置 → 常规」关闭「替换任务栏」。 |
+| 便携试用 | 完整解压 `Smooth-U-Arke-0.7.3-Windows-x64.zip`，双击 **先试用.cmd** | 保留 Windows 任务栏、托盘和系统快捷键，不设置开机自启。适合需要保留 Argus 监控条的用户。 |
+| 普通模式 | 运行 `Smooth-U-Arke-0.7.3-Setup-x64.exe` 并选择「安装并启动」，或直接打开便携目录中的 `Smooth U Arke.exe` | 默认隐藏 Windows 任务栏，附着在上面的 Argus 监控条也会隐藏。可在「设置 → 常规」关闭「替换任务栏」。 |
 
 **切换模式前先在「设置 → 关于」选择「退出」**，否则再次启动只会打开已有实例的设置。如果 Windows 任务栏没有恢复，双击便携包中的 **退出并恢复任务栏.cmd**。安装版用户也可以在程序退出后，从安装目录的 PowerShell 运行 `& '.\Smooth U Arke.exe' --restore`。
 

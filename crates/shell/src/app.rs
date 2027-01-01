@@ -125,6 +125,7 @@ pub enum Tick {
     Haul,
     /// Icons of what is being started hop again.
     Hop,
+    AlertHop,
     Switcher,
     Apps,
     Files,
@@ -338,6 +339,7 @@ pub struct App {
     writer: store::Writer,
     lister: wins::Lister,
     desktop: wins::Desktop,
+    play_restore: wins::PlayRestore,
     walls: HashMap<isize, Rc<Bitmap>>,
 
     live_attempt: u8,
@@ -570,6 +572,7 @@ impl App {
             writer,
             lister: wins::Lister::default(),
             desktop: wins::Desktop::default(),
+            play_restore: Default::default(),
             walls: HashMap::new(),
 
             live_attempt: 0,
@@ -870,7 +873,11 @@ impl App {
         for k in wanted {
             // Remember that it is on its way, or it would be asked for with every repaint.
             if self.st.icons.borrow_mut().insert(k.clone(), None).is_none() {
-                let window = self.st.tasks.iter().find(|t| t.id == k).and_then(|t| t.windows.first().copied());
+                let window = if k.starts_with("play-vm:") {
+                    self.st.wins.iter().find(|w| wins::play_vm(&w.exe) && State::vm_key(w) == k).map(|w| w.hwnd)
+                } else {
+                    self.st.tasks.iter().find(|t| t.id == k).and_then(|t| t.windows.first().copied())
+                };
                 self.to.loader.load(k, window);
             }
         }
@@ -1152,6 +1159,7 @@ impl App {
             }
             Tick::Hold => self.finger_held(),
             Tick::Hop => self.hop(),
+            Tick::AlertHop => self.alert_hop(),
             Tick::Switcher => self.open_switcher(),
             Tick::Apps => {
                 self.apps_at = None;
@@ -1499,6 +1507,9 @@ impl App {
                 if let Some(id) = self.st.owner.get(&h).cloned() {
                     self.poke(&self.st.icon_of(&id, h), Poke::Hop(LEAP));
                     self.flashes(&id);
+                    if self.st.cfg.alerts.repeat_hop {
+                        self.after(Tick::AlertHop, 850);
+                    }
                 }
             }
             return;
@@ -1519,6 +1530,12 @@ impl App {
         // Some programs count in their title, many times a second. A window that is not known yet cannot wait: it may have
         // had no title until now.
         let only_words = code == REDRAW && self.st.owner.contains_key(&h);
+        if only_words {
+            if let Some(w) = self.st.wins.iter().find(|w| w.hwnd == h && wins::play_vm(&w.exe)) {
+                self.st.icons.borrow_mut().remove(&State::vm_key(w));
+                self.dirty |= topic::ICONS;
+            }
+        }
         self.after(Tick::Windows, if only_words { 500 } else { 40 });
     }
     /// How long until the next look at something that does not say when it changes. While nobody can see the screen that
@@ -1640,7 +1657,9 @@ impl App {
     /// Let the icon of an app feel something, wherever it can be seen.
     pub fn poke(&mut self, id: &str, p: Poke) {
         // It was pressed, so at least it has to come back.
-        let p = if self.st.cfg.bar.hop { p } else { Poke::Up };
+        self.animate_icon(id, if self.st.cfg.bar.hop { p } else { Poke::Up });
+    }
+    fn animate_icon(&mut self, id: &str, p: Poke) {
         for s in self.screens.iter_mut().filter(|s| s.side == Side::Here) {
             let _ = s.with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, id, p));
         }
@@ -1655,6 +1674,19 @@ impl App {
     }
     fn open_windows(&self, id: &str) -> usize {
         self.st.tasks.iter().find(|t| t.id == id).map_or(0, |t| t.windows.len())
+    }
+    fn alert_hop(&mut self) {
+        if !self.st.cfg.alerts.repeat_hop || self.motion.hop().is_zero() {
+            return;
+        }
+        let keys = self.st.alert_icons();
+        if keys.is_empty() {
+            return;
+        }
+        for key in keys {
+            self.animate_icon(&key, Poke::Hop(LEAP));
+        }
+        self.after(Tick::AlertHop, self.motion.hop().as_millis() as u64 + 340);
     }
     fn hop(&mut self) {
         let mut list = std::mem::take(&mut self.starting);
@@ -1688,6 +1720,7 @@ impl App {
             self.st.attention.remove(&h);
             if let Some(id) = self.st.owner.get(&h) {
                 self.st.blinking.remove(id);
+                self.st.pending_blinks.remove(id);
             }
             self.dirty |= topic::APPS;
         }
@@ -2680,6 +2713,15 @@ impl App {
         let shared = shared(&st.apps);
         let pins = st.pins().to_vec();
         let mut owner = HashMap::new();
+        let mut all = all;
+        for (w, _) in all.iter_mut().filter(|(w, _)| wins::play_vm(&w.exe)) {
+            let generic = |s: &str| matches!(s.trim().to_ascii_lowercase().as_str(), "crosvm" | "crosvm.exe" | "google play games" | "google play games on pc");
+            if generic(&w.title) {
+                let named = st.app(&w.aumid).map(|a| &a.name).filter(|s| !generic(s));
+                let previous = st.wins.iter().find(|p| p.hwnd == w.hwnd && p.pid == w.pid && !generic(&p.title)).map(|p| &p.title);
+                w.title = wins::vm_name(w.hwnd).filter(|s| !generic(s)).or_else(|| named.or(previous).cloned()).unwrap_or_else(|| "Google Play Games".into());
+            }
+        }
         for (w, _) in &all {
             let was = st.owner.get(&w.hwnd).map_or("", |o| o);
             if let Some(id) = st.file_manager().and_then(|a| a.window_id(&w.aumid, &w.exe, &apps)) {
@@ -2747,11 +2789,15 @@ impl App {
             self.dirty |= topic::VIEW;
         }
         st.attention.retain(|h| owner.contains_key(h));
+        st.pending_blinks.retain(|id| tasks.iter().any(|t| &t.id == id));
         st.opened.retain(|h| owner.contains_key(h));
         // Older windows are at the back.
         let new: Vec<isize> = list.iter().rev().map(|w| w.hwnd).filter(|h| !st.opened.contains(h)).collect();
         st.opened.extend(new);
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        if self.run.controls_shell() && self.play_restore.observe(&self.st.wins) {
+            self.after(Tick::Windows, 120);
+        }
         self.recent.retain(|h| wins::exists(*h));
         for h in self.switch_all.clone() {
             if !self.st.wins.iter().any(|w| w.hwnd == h) {
@@ -3451,6 +3497,16 @@ impl App {
 
     // Things that happen to the user.
 
+    fn clear_notification_replies(&mut self) {
+        if matches!(self.panel(), Some(What::Notification(_))) {
+            self.close(true);
+        }
+        if matches!(self.st.field, Some(Field::Reply(..))) {
+            self.set_field(None);
+        }
+        self.st.drafts.retain(|f, _| !matches!(f, Field::Reply(..)));
+    }
+
     fn notes(&mut self, e: notify::Event) {
         if self.to.notes.is_none() {
             // Read before they were switched off.
@@ -3458,6 +3514,12 @@ impl App {
         }
         match e {
             notify::Event::Denied => {
+                self.clear_notification_replies();
+                self.st.notes.clear();
+                self.st.pending_toasts.retain(|t| t.note.id == 0 || t.to != To::Sender);
+                if self.st.toast.as_ref().is_some_and(|t| t.note.id != 0 && t.to == To::Sender) {
+                    self.st.toast = self.st.pending_toasts.pop_front();
+                }
                 self.st.notes_denied = true;
                 self.notes_ready = false;
                 wins::let_banner();
@@ -3468,6 +3530,9 @@ impl App {
                 self.st.notes_denied = false;
                 self.st.drafts.retain(|f, _| !matches!(f,Field::Reply(id,_) if !v.iter().any(|n|n.id==*id)));
                 self.st.notes = v;
+                if matches!(self.panel(),Some(What::Notification(id)) if !self.st.notes.iter().any(|n|n.id==*id && !n.actions.is_empty())) {
+                    self.close(true);
+                }
                 if !new.is_empty() {
                     self.banner.told(Instant::now());
                 }
@@ -3571,6 +3636,10 @@ impl App {
         }
         self.poke(&id, Poke::Hop(LEAP));
         self.flashes(&id);
+        if self.st.cfg.alerts.repeat_hop {
+            self.st.pending_blinks.insert(id.clone());
+            self.after(Tick::AlertHop, 850);
+        }
         self.st.blinking.insert(id, i);
         self.dirty |= topic::APPS;
     }
@@ -4104,6 +4173,11 @@ impl App {
             jobs::CALENDARS.next();
             self.later(Tick::Calendars, 0);
         }
+        if was.alerts.repeat_hop != now.alerts.repeat_hop {
+            self.st.pending_blinks.clear();
+            self.later(Tick::AlertHop, 0);
+            self.dirty |= topic::APPS;
+        }
         if was.alerts.seconds != now.alerts.seconds {
             if now.alerts.seconds != 0 {
                 self.st.pending_toasts.clear();
@@ -4121,11 +4195,8 @@ impl App {
             }
             wins::let_banner();
         }
-        if was.home.notifications && !now.home.notifications {
-            self.st.drafts.retain(|f, _| !matches!(f, Field::Reply(..)));
-            if matches!(self.st.field, Some(Field::Reply(..))) {
-                self.set_field(None);
-            }
+        if (was.home.notifications && !now.home.notifications) || (was.pill_notifications() && !now.pill_notifications()) {
+            self.clear_notification_replies();
         }
         if now.reads_notifications() != self.to.notes.is_some() {
             self.to.notes(notify::Cmd::Stop);

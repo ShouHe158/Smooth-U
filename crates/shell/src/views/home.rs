@@ -579,19 +579,7 @@ pub fn body(ui: &mut Ui) {
             for row in rows {
                 let n = &st.notes[row.i];
                 let mut r = a.cut_top(h);
-                for (i, button) in n.actions.iter().enumerate() {
-                    let mut line = a.cut_top(36.).inset(8., 2.);
-                    let width = (ui.p.measure(&button.label, 13., 600) + 26.).clamp(72., line.w.min(155.));
-                    let b = if let Some((_, placeholder)) = &button.input {
-                        let b = line.cut_right(width);
-                        line.cut_right(8.);
-                        ui.field(line, Field::Reply(n.id, i), placeholder, None, 13.);
-                        b
-                    } else {
-                        line
-                    };
-                    ui.button(b, None, &button.label, Kind::Normal, Act::NoteAction(n.id, i));
-                }
+                super::note::action_rows(ui, n, &mut a);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
                 ui.spot(hit, &pair(n.whole_sender(), format!("{}. {}", n.title, n.body)), 12.0, Act::NoteOpen(n.id)).alt = super::note::about(st, n, false).unwrap_or(Act::None);
                 r.cut_left(8.0);
@@ -866,6 +854,21 @@ mod tests {
         st.notes = notes(40);
         assert_eq!(list(&st, 1080.0), LIST_MOST);
         assert_eq!(list(&st, 680.0), LIST, "a low screen keeps it as it was");
+    }
+    #[test]
+    fn single_notification_actions_do_not_require_or_open_history() {
+        let mut st = state();
+        st.notes = notes(2);
+        st.notes[0].actions =
+            smooth_core::toast::actions(r#"<toast><visual></visual><actions><input type="text" id="text"/><action content="Reply" arguments="reply" hint-inputId="text"/></actions></toast>"#);
+        let toast = Toast { note: st.notes[0].clone(), source: None, until: None, to: To::Sender };
+        assert!(matches!(crate::views::note::whole(&toast).1, Act::NoteOptions(1)));
+        let easel = Easel::new();
+        let out = easel.draw(&st, screen(1080.), (420., 240.), |ui| crate::views::note::action_card(ui, 1));
+        assert!(out.spots.iter().any(|s| matches!(s.act, Act::Field(Field::Reply(1, 0)))));
+        assert!(out.spots.iter().any(|s| matches!(s.act, Act::NoteAction(1, 0))));
+        assert!(!out.spots.iter().any(|s| matches!(s.act, Act::NoteOpen(_) | Act::NotesClear)));
+        assert!(!tabs(&st).contains(&Tab::Notes));
     }
     #[test]
     fn private_home_does_not_reveal_pending_notifications() {
