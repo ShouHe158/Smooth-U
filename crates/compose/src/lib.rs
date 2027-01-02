@@ -10,10 +10,12 @@ pub mod painter;
 pub mod parts;
 pub mod play;
 pub mod reading;
+mod springs;
 pub mod thumbs;
 
 pub use gfx::{Gfx, Layer};
 pub use glass::{Backdrop, Glass, GlassStyle, Liquid, Pane, Shape};
 pub use orb::{Orb, Sky};
 pub use painter::{Align, Bitmap, Painter, Step, TextStyle};
+pub use springs::{let_go, rest};
 pub use thumbs::Thumbs;

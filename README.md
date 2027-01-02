@@ -4,7 +4,7 @@
 
 [Smooth U 0.7.2](CHANGELOG.md) 支持在胶囊里展开单条通知并回复，无需开启主面板的通知列表。此版还修复了显示桌面时的误提醒、便携应用启动和 Google Play 游戏窗口还原问题。
 
-Arke 定制版同时合入 [Smooth 官方 0.7.1](https://github.com/fursonek/smooth/releases/tag/v0.7.1)，修复胶囊通知延迟，点击支持的 Electron 应用通知可直接进入对应会话。试用模式保留 Windows 通知横幅。选择胶囊通知后，隐藏胶囊也会恢复系统横幅。
+Arke 定制版同时合入 [Smooth 官方 0.7.2](https://github.com/fursonek/smooth/releases/tag/v0.7.2)，修复解锁后任务栏错位、全屏窗口退到桌面后任务栏消失等问题。连续点击同一应用的图标可切换窗口。试用模式保留 Windows 通知横幅。选择胶囊通知后，隐藏胶囊也会恢复系统横幅。
 
 本机版本可在「设置 → 快捷键」开启「使用 Rust 系统工具」，将截图、计算器、终端、磁盘、看图、PDF 与窗口平铺接入 Smooth。详见[本机桌面工具](docs/Arke.md#本机桌面工具)。
 
@@ -80,6 +80,6 @@ cargo build --locked --release -p smooth-shell
 
 试用和普通模式共用 `%LOCALAPPDATA%\Smooth U Arke`，与上游版的数据目录分开。定制版未签名，已关闭上游在线升级。更新时请使用新版定制包或重新构建。
 
-本项目基于 [Walifun/Smooth-U 0.7.1](https://github.com/Walifun/Smooth-U/tree/c6dcacf652a4976c4677b2744e7e75580d5e7331)，源自 [fursonek/smooth](https://github.com/fursonek/smooth)。感谢原作者和各位贡献者。[上游更新记录](CHANGELOG.md) · [架构设计](docs/DESIGN.md) · [参与开发](CONTRIBUTING.md)
+本项目基于 [Walifun/Smooth-U 0.7.2](https://github.com/Walifun/Smooth-U/tree/6ddbe7a9d2740565fd68713133e8d011a8b0b7e4)，源自 [fursonek/smooth](https://github.com/fursonek/smooth)。感谢原作者和各位贡献者。[上游更新记录](CHANGELOG.md) · [架构设计](docs/DESIGN.md) · [参与开发](CONTRIBUTING.md)
 
 项目整体采用 [GPL-3.0-only](LICENSE)。`motion`、`shapes`、`compose` 保留 MIT 或 Apache-2.0 双许可。天气数据由 [Open-Meteo](https://open-meteo.com/) 提供，遵循 CC BY 4.0。Windows 是 Microsoft 的商标。

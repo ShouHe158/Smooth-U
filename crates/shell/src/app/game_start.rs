@@ -165,7 +165,7 @@ impl App {
                 } else {
                     self.close(false);
                     if front != p.game.window {
-                        wins::activate(p.game.window);
+                        self.activate(p.game.window);
                     }
                 }
                 return;

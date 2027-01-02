@@ -7,11 +7,21 @@ const WIDE: (f32, f32) = (330.0, 48.0);
 const PANEL: (f32, f32) = (520.0, 815.0);
 const LONG: u64 = 3000;
 
-fn stage() -> (DispatcherQueueController, Rc<Gfx>) {
+struct Stage {
+    _queue: DispatcherQueueController,
+}
+impl Drop for Stage {
+    fn drop(&mut self) {
+        // The pending springs hold compositor objects that need this dispatcher.
+        crate::let_go();
+    }
+}
+
+fn stage() -> (Stage, Rc<Gfx>) {
     use windows::Win32::System::WinRT::*;
     let options = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
     let queue = unsafe { CreateDispatcherQueueController(options) }.unwrap();
-    (queue, Gfx::new().unwrap())
+    (Stage { _queue: queue }, Gfx::new().unwrap())
 }
 fn motions() -> impl Iterator<Item = Motion> {
     [Style::Springy, Style::Calm].into_iter().flat_map(|style| [Speed::Relaxed, Speed::Normal, Speed::Snappy].map(|speed| Motion { style, speed, reduced: false }))
@@ -69,6 +79,25 @@ fn neighbours_keep_their_distance_even_when_interrupted() {
             now += Duration::from_millis(40);
         }
     }
+}
+#[test]
+fn liquid_and_carrier_springs_stop_when_they_settle() {
+    use crate::play::{Away, Carrier};
+    let (_queue, gfx) = stage();
+    let g = island(&gfx, SMALL);
+    let now = Instant::now();
+    let on = Some(Spring::new(18.0, 0.9));
+    g.move_to(sized(PANEL), on).unwrap();
+    assert!(crate::rest(now).is_some());
+    assert_eq!(crate::rest(Instant::now() + Duration::from_secs(10)), None);
+
+    let carrier = Carrier::new(&gfx, &g).unwrap();
+    carrier.stow().unwrap();
+    carrier.enter(Away { x: 5.0, y: 10.0, scale: 0.5 }, on, Duration::ZERO, Duration::ZERO).unwrap();
+    assert!(crate::rest(now).is_some());
+    carrier.settle().unwrap();
+    assert_eq!(crate::rest(now), None);
+    assert_eq!(carrier.tick(now), None);
 }
 #[test]
 fn a_panel_stretches_and_swings_back_once() {

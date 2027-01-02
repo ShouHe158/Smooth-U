@@ -238,7 +238,7 @@ impl Timeline {
     fn read(s: &Session) -> Result<Self> {
         let t = s.GetTimelineProperties()?;
         Ok(Self {
-            start: t.StartTime()?.Duration,
+            start: t.StartTime()?.Duration.max(0),
             end: t.EndTime()?.Duration,
             position: t.Position()?.Duration,
             updated: t.LastUpdatedTime().map_or(0.0, |d| d.UniversalTime as f64 / TICKS - 11_644_473_600.0),
@@ -271,7 +271,7 @@ fn seek_target(start: i64, end: i64, min: i64, max: i64, seconds: f64) -> Option
 
 fn seek(s: &Session, seconds: f64) -> Result<()> {
     let t = s.GetTimelineProperties()?;
-    let start = t.StartTime()?.Duration;
+    let start = t.StartTime()?.Duration.max(0);
     let end = t.EndTime()?.Duration;
     let min = t.MinSeekTime().map_or(start, |v| v.Duration);
     let max = t.MaxSeekTime().map_or(end, |v| v.Duration);

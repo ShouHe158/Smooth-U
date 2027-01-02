@@ -58,5 +58,5 @@ pub(super) fn spin(c: &Compositor, props: &CompositionPropertySet, name: &HSTRIN
     x.SetInitialValue(&single(from)?)?;
     x.SetInitialVelocity(v)?;
     x.SetFinalValue(&single(target)?)?;
-    props.StartAnimation(name, &x)
+    swing(&props.cast()?, name, &x, s, target, Duration::ZERO)
 }
