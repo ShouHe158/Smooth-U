@@ -316,9 +316,13 @@ mod tests {
     fn a_live_media_title_change_stays_on_the_same_page() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
+        st.cfg.bar.show_pill = true;
+        st.cfg.bar.show_music = false;
+        st.cfg.repair();
         let mut call = crate::state::tests::track("chrome", true);
         call.duration = 0.0;
         st.track = Some(call);
+        assert_eq!(st.pill(0), Pill::Media);
         let pill = |st: &State| key(st, &What::Island(smooth_core::config::Island::Pill), 0);
         let first = pill(&st);
         st.track.as_mut().unwrap().title = "Call 2".into();

@@ -78,7 +78,10 @@ impl Carrier {
             Some(_) => fade(v, None, 0.0, Duration::ZERO, Duration::ZERO),
             None => {
                 crate::parts::glide(v, 0.0, 0.0, None)?;
-                // Restore the expression as well as its input after an interrupted scale.
+                // The expression drives the compositor but does not update the visual's base
+                // scale. Reset the interrupted value before binding both axes again.
+                v.StopAnimation(h!("Scale"))?;
+                v.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 })?;
                 crate::glass::put(&self.zoom, h!("factor"), 1.0)?;
                 self.bind_scale()?;
                 self.settle.set(None);

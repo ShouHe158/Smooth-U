@@ -2663,6 +2663,10 @@ mod tests {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
         let own = |st: &State| crate::overlay::grows_from(st, &What::Shot);
+        st.cfg.bar.floating_panels = false;
+        st.cfg.bar.show_pill = false;
+        assert!(!inside(Slot::Bar(Island::Pill), own(&st)), "a hidden pill cannot host the card");
+        st.cfg.bar.show_pill = true;
         assert!(inside(Slot::Bar(Island::Pill), own(&st)), "the card has grown out of the pill");
         assert!(!inside(Slot::Bar(Island::Status), own(&st)));
         st.cfg.bar.floating_panels = true;
