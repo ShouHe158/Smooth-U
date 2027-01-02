@@ -1760,7 +1760,9 @@ mod tests {
             let _ = ShowWindow(main, SW_SHOWMINNOACTIVE);
             assert!(IsIconic(main).as_bool());
             assert_eq!(listed(main).as_deref(), Some(""));
-            let _ = ShowWindow(main, SW_HIDE);
+            // Establish a hidden window independently of the preceding minimize transition.
+            SetWindowPos(main, None, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE).unwrap();
+            assert!(!IsWindowVisible(main).as_bool());
             assert_eq!(listed(main), None);
             for h in [main, explicit, popup, empty, tool, overlay] {
                 DestroyWindow(h).unwrap();
@@ -1818,7 +1820,7 @@ mod tests {
             }
             let w = Window(CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_APPWINDOW, w!("STATIC"), w!("late name"), WS_POPUP | WS_VISIBLE, -9000, -9000, 10, 10, None, None, None, None).unwrap());
             let list = Lister::default();
-            let window = || list.list(false).into_iter().find(|(win, _)| win.hwnd == id(w.0)).unwrap().0;
+            let window = || list.list_from([w.0], false).into_iter().next().unwrap().0;
             let initial = window();
             let s: IPropertyStore = SHGetPropertyStoreForWindow(w.0).unwrap();
             for aumid in ["Smooth.Tests.FirstProfile", "Smooth.Tests.SecondProfile"] {
